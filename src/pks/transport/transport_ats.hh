@@ -66,6 +66,26 @@ evaluator`".
 
    * `"source terms`" ``[transport-source-spec-list]`` Provides solute source.
 
+   * `"component maximum concentration [mol C / mol H2O]`" ``[list]``
+     **optional** Maximum concentration by component name.  If provided,
+     :math:`|C|` is bounded by this value, and mass beyond it is stored as
+     solid residue, which dissolves back as long as :math:`|C|` stays within
+     the bound.  If not provided, concentration is unbounded and residue left
+     behind when a cell dries out stays solid.
+
+   * `"clip negative concentrations`" ``[bool]`` **true, or false if coupled
+     to a geochemical engine** Default for all components.  If true, negative
+     component mass (e.g. from numerical undershoot) is removed.  Note that
+     when coupled to chemistry, components are total concentrations, which
+     may legitimately be negative (e.g. H+), so they are not clipped by
+     default.
+
+   * `"clip negative concentrations by component`" ``[list]`` **optional**
+     Overrides `"clip negative concentrations`" for individual components,
+     given as ``component name : bool`` pairs.  For instance, with
+     chemistry, nonreactive tracers can be clipped while total
+     concentrations such as H+ are not.
+
    Math and solver algorithm options:
 
    * `"diffusion`" ``[pde-diffusion-typedinline-spec]`` Diffusion drives the
@@ -247,6 +267,7 @@ class Transport_ATS : public PK_Physical_Default {
   using ParameterMap = std::map<std::string, double>;
   ParameterMap readParameterMapByComponent(Teuchos::ParameterList& plist, double default_val);
   ParameterMap readParameterMapByPhase(Teuchos::ParameterList& plist, double default_val);
+  std::vector<bool> readClipNegativeByComponent(bool default_val);
 
   // transport physics members
   // -- calculation of a stable timestep needs saturations and darcy flux
@@ -335,6 +356,7 @@ class Transport_ATS : public PK_Physical_Default {
   ParameterMap molec_diff_; // molecular diffusivity by component [m^2 s^-1]
   ParameterMap tortuosity_; // phase-based tortuosity [-]
   double water_tolerance_;  // mol H2O m^-d (d = 2 for surface, d = 3 for subsurface)
+  std::vector<bool> clip_negative_; // by component: remove negative component mass
 
 #ifdef ALQUIMIA_ENABLED
   Teuchos::RCP<AmanziChemistry::Alquimia_PK> chem_pk_;
