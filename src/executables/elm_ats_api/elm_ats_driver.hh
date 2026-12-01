@@ -122,7 +122,8 @@ class ELM_ATSDriver : public Driver {
 // Nonmember constructor/factory reads file, converts comm to the right type.
 //
 ELM_ATSDriver*
-createELM_ATSDriver(MPI_Fint *f_comm, const char *infile, const char *logfile, int npfts=17);
+createELM_ATSDriver(MPI_Fint *f_comm, const char *infile, const char *logfile,
+                    int verbosity, int npfts=17);
 
 } // namespace ATS
 

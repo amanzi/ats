@@ -122,7 +122,8 @@ class LineAppendStream : public std::ostream {
 
 
 ELM_ATSDriver*
-createELM_ATSDriver(MPI_Fint *f_comm, const char *infile, const char *logfile, int npfts) {
+createELM_ATSDriver(MPI_Fint *f_comm, const char *infile, const char *logfile,
+                    int verbosity, int npfts) {
   // -- create communicator & get process rank
   //auto comm = getDefaultComm();
   auto c_comm = MPI_Comm_f2c(*f_comm);
@@ -144,8 +145,6 @@ createELM_ATSDriver(MPI_Fint *f_comm, const char *infile, const char *logfile, i
       std::cerr << "ERROR: input file \"" << input_filename << "\" does not exist." << std::endl;
   }
 
-  VerboseObject::global_default_level = Teuchos::VERB_HIGH;
-
   // Open the ATS logfile once and install it as the Teuchos default ostream so
   // that all VerboseObjects share one file descriptor and writes are ordered.
   //
@@ -166,6 +165,10 @@ createELM_ATSDriver(MPI_Fint *f_comm, const char *infile, const char *logfile, i
 
   // -- parse input file
   Teuchos::RCP<Teuchos::ParameterList> plist = Teuchos::getParametersFromXmlFile(input_filename);
+
+  // -- set the global default verbosity from ELM's ats_verbosity: 0 is
+  //    "low", 1 or greater is "high" (which also turns on debug cells)
+  VerboseObject::global_default_level = verbosity >= 1 ? Teuchos::VERB_HIGH : Teuchos::VERB_LOW;
 
   auto wallclock_timer = Teuchos::TimeMonitor::getNewCounter("wallclock duration");
   return new ELM_ATSDriver(plist, wallclock_timer, teuchos_comm, comm, npfts);

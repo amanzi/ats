@@ -39,7 +39,8 @@ extern "C"
 // allocate, call constructor and cast ptr to opaque ELM_ATSDriver_ptr
 ELM_ATSDriver_ptr ats_create(MPI_Fint* f_comm,
                              const char* input_filename,
-                             const char* logfile_filename)
+                             const char* logfile_filename,
+                             int verbosity)
 {
   FPEnvGuard fp_guard;
   // Initialize Kokkos if ELM hasn't already (for near future, it won't)
@@ -47,7 +48,7 @@ ELM_ATSDriver_ptr ats_create(MPI_Fint* f_comm,
     Kokkos::initialize();
     ats_kokkos_init = true;
   }
-  return reinterpret_cast<ELM_ATSDriver_ptr>(ATS::createELM_ATSDriver(f_comm, input_filename, logfile_filename));
+  return reinterpret_cast<ELM_ATSDriver_ptr>(ATS::createELM_ATSDriver(f_comm, input_filename, logfile_filename, verbosity));
 }
 
 
