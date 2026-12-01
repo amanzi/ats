@@ -198,29 +198,29 @@ ELM_ATSDriver::ELM_ATSDriver(const Teuchos::RCP<Teuchos::ParameterList>& plist,
 
 
 Key
-ELM_ATSDriver::setupIntegratedFlux_(const Key& flux_key, ELM::VarID varid)
+ELM_ATSDriver::setupIntegralAverageFlux_(const Key& flux_key, ELM::VarID varid)
 {
-  Key integrated_key = flux_key + "_step_integrated";
+  Key avg_key = flux_key + "_step_integral_average";
 
   // inject EvaluatorTimeAccumulated into state/evaluators
-  auto& ep = S_->GetEvaluatorList(integrated_key);
+  auto& ep = S_->GetEvaluatorList(avg_key);
   ep.set("evaluator type", "time accumulated");
   ep.set("tag", Amanzi::Tags::NEXT.get());
   ep.set("accumulated key", flux_key);
   ep.set("accumulated tag", Amanzi::Tags::NEXT.get());
-  ep.set("accumulation type", "integral");
+  ep.set("accumulation type", "integral average");
 
   // append to "time accumulators" in cycle driver plist
   auto& cd_list = plist_->sublist("cycle driver");
   auto acc_list = cd_list.get<Teuchos::Array<std::string>>(
     "time accumulators", Teuchos::Array<std::string>());
-  acc_list.push_back(integrated_key + "@");
+  acc_list.push_back(avg_key + "@");
   cd_list.set("time accumulators", acc_list);
 
-  // update key_map_ to point at the integrated quantity
-  key_map_[varid] = { integrated_key, Amanzi::Tags::NEXT };
+  // update key_map_ to point at the integral-averaged quantity
+  key_map_[varid] = { avg_key, Amanzi::Tags::NEXT };
 
-  return integrated_key;
+  return avg_key;
 }
 
 
@@ -277,17 +277,19 @@ ELM_ATSDriver::parseParameterList()
   lon_key_ = Keys::readKey(*elm_plist_, domain_surf_, "longitude", "longitude");
 
   // actual water fluxes — each is wrapped in an EvaluatorTimeAccumulated so
-  // that the value returned to ELM is integrated over the outer timestep
-  evap_key_ = setupIntegratedFlux_(
+  // that the value returned to ELM is the integral average of the flux over
+  // the outer timestep, which conserves water.  These keys must therefore be
+  // instantaneous rates.
+  evap_key_ = setupIntegralAverageFlux_(
     Keys::readKey(*elm_plist_, domain_surf_, "evaporation", "evaporation"),
     ELM::VarID::EVAPORATION);
-  col_trans_key_ = setupIntegratedFlux_(
+  col_trans_key_ = setupIntegralAverageFlux_(
     Keys::readKey(*elm_plist_, domain_surf_, "surface transpiration", "transpiration"),
     ELM::VarID::TRANSPIRATION);
-  col_baseflow_key_ = setupIntegratedFlux_(
+  col_baseflow_key_ = setupIntegralAverageFlux_(
     Keys::readKey(*elm_plist_, domain_surf_, "baseflow generation", "baseflow_mps"),
     ELM::VarID::BASEFLOW);
-  col_runoff_key_ = setupIntegratedFlux_(
+  col_runoff_key_ = setupIntegralAverageFlux_(
     Keys::readKey(*elm_plist_, domain_surf_, "runoff generation", "runoff_generation_mps"),
     ELM::VarID::RUNOFF);
 

@@ -63,9 +63,9 @@ class ELM_ATSDriver : public Driver {
  private:
   void initValue_(const Key& key, double value = 0.);
 
-  // Wraps a raw flux key with an EvaluatorTimeAccumulated that integrates it
-  // over the outer ELM timestep.  Returns the integrated key.
-  Key setupIntegratedFlux_(const Key& flux_key, ELM::VarID varid);
+  // Wraps a raw flux key with an EvaluatorTimeAccumulated that computes its
+  // integral average over the outer ELM timestep.  Returns the averaged key.
+  Key setupIntegralAverageFlux_(const Key& flux_key, ELM::VarID varid);
 
   void checkELMData_();
   int checkField_(const Key& key, const Tag& tag, bool on_surface,
