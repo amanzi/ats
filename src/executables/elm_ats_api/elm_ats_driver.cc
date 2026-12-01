@@ -2,6 +2,7 @@
 #include <fstream>
 #include <streambuf>
 #include <vector>
+#include <algorithm>
 #include <cerrno>
 #include <cstring>
 #include <fcntl.h>
@@ -118,12 +119,52 @@ class LineAppendStream : public std::ostream {
   LineAppendBuf buf_;
 };
 
+// Appends debug_columns (surface cell GIDs) to the debug cells of the
+// overland flow PKs on the surface domain.
+void
+addSurfaceDebugCells(Teuchos::ParameterList& plist, int n_debug_columns, const int* debug_columns)
+{
+  auto& elm_list = plist.sublist("cycle driver").sublist("ELM driver");
+  Key domain_subsurf = Keys::readDomain(elm_list, "domain", "domain");
+  Key domain_surf = Keys::readDomainHint(elm_list, domain_subsurf, "subsurface", "surface");
+
+  int n_pks = 0;
+  auto& pks_list = plist.sublist("PKs");
+  for (auto pk_item = pks_list.begin(); pk_item != pks_list.end(); ++pk_item) {
+    const std::string& pk_name = pks_list.name(pk_item);
+    if (!pks_list.isSublist(pk_name)) continue;
+    auto& pk_list = pks_list.sublist(pk_name);
+    if (!pk_list.isType<std::string>("domain name") || !pk_list.isType<std::string>("PK type"))
+      continue;
+    if (pk_list.get<std::string>("domain name") != domain_surf ||
+        !Keys::starts_with(pk_list.get<std::string>("PK type"), "overland flow"))
+      continue;
+
+    auto debug_cells =
+      pk_list.get<Teuchos::Array<int>>("debug cells", Teuchos::Array<int>());
+    for (int i = 0; i != n_debug_columns; ++i) {
+      if (std::find(debug_cells.begin(), debug_cells.end(), debug_columns[i]) == debug_cells.end())
+        debug_cells.push_back(debug_columns[i]);
+    }
+    pk_list.set("debug cells", debug_cells);
+    ++n_pks;
+  }
+
+  if (n_pks == 0) {
+    Errors::Message msg;
+    msg << "ELM_ATSDriver: ELM requested debug columns, but there is no overland flow PK on domain \""
+        << domain_surf << "\" to add them to.";
+    Exceptions::amanzi_throw(msg);
+  }
+}
+
 } // namespace
 
 
 ELM_ATSDriver*
 createELM_ATSDriver(MPI_Fint *f_comm, const char *infile, const char *logfile,
-                    int verbosity, int npfts) {
+                    int verbosity, int n_debug_columns, const int *debug_columns,
+                    int npfts) {
   // -- create communicator & get process rank
   //auto comm = getDefaultComm();
   auto c_comm = MPI_Comm_f2c(*f_comm);
@@ -167,8 +208,17 @@ createELM_ATSDriver(MPI_Fint *f_comm, const char *infile, const char *logfile,
   Teuchos::RCP<Teuchos::ParameterList> plist = Teuchos::getParametersFromXmlFile(input_filename);
 
   // -- set the global default verbosity from ELM's ats_verbosity: 0 is
-  //    "low", 1 or greater is "high" (which also turns on debug cells)
-  VerboseObject::global_default_level = verbosity >= 1 ? Teuchos::VERB_HIGH : Teuchos::VERB_LOW;
+  //    "low", 1 is "medium", and 2 or greater is "high"
+  if (verbosity >= 2) {
+    VerboseObject::global_default_level = Teuchos::VERB_HIGH;
+  } else if (verbosity == 1) {
+    VerboseObject::global_default_level = Teuchos::VERB_MEDIUM;
+  } else {
+    VerboseObject::global_default_level = Teuchos::VERB_LOW;
+  }
+
+  // -- add ELM's debug columns to the surface flow debug cells
+  if (n_debug_columns > 0) addSurfaceDebugCells(*plist, n_debug_columns, debug_columns);
 
   auto wallclock_timer = Teuchos::TimeMonitor::getNewCounter("wallclock duration");
   return new ELM_ATSDriver(plist, wallclock_timer, teuchos_comm, comm, npfts);

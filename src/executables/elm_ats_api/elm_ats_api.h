@@ -34,9 +34,13 @@ typedef struct ELM_ATSDriver_ptr *ELM_ATSDriver_ptr;
 // allocate, call constructor and cast ptr to opaque ELM_ATSDriver_ptr
 //
 // verbosity is ELM's ats_verbosity namelist value, which sets ATS's global
-// default verbosity: 0 is "low", 1 or greater is "high".
+// default verbosity: 0 is "low", 1 is "medium", and 2 or greater is "high".
+//
+// debug_columns are n_debug_columns surface cell GIDs, which are added to the
+// debug cells of the surface flow PK.
 ELM_ATSDriver_ptr ats_create(MPI_Fint *f_comm, const char *input_filename,
-                             const char *logfile_filename, int verbosity);
+                             const char *logfile_filename, int verbosity,
+                             int n_debug_columns, const int *debug_columns);
 
 // reinterpret as elm_ats_driver and delete (calls destructor)
 void ats_delete(ELM_ATSDriver_ptr ats);

@@ -123,7 +123,8 @@ class ELM_ATSDriver : public Driver {
 //
 ELM_ATSDriver*
 createELM_ATSDriver(MPI_Fint *f_comm, const char *infile, const char *logfile,
-                    int verbosity, int npfts=17);
+                    int verbosity, int n_debug_columns, const int *debug_columns,
+                    int npfts=17);
 
 } // namespace ATS
 

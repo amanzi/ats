@@ -40,7 +40,9 @@ extern "C"
 ELM_ATSDriver_ptr ats_create(MPI_Fint* f_comm,
                              const char* input_filename,
                              const char* logfile_filename,
-                             int verbosity)
+                             int verbosity,
+                             int n_debug_columns,
+                             const int* debug_columns)
 {
   FPEnvGuard fp_guard;
   // Initialize Kokkos if ELM hasn't already (for near future, it won't)
@@ -48,7 +50,8 @@ ELM_ATSDriver_ptr ats_create(MPI_Fint* f_comm,
     Kokkos::initialize();
     ats_kokkos_init = true;
   }
-  return reinterpret_cast<ELM_ATSDriver_ptr>(ATS::createELM_ATSDriver(f_comm, input_filename, logfile_filename, verbosity));
+  return reinterpret_cast<ELM_ATSDriver_ptr>(ATS::createELM_ATSDriver(
+    f_comm, input_filename, logfile_filename, verbosity, n_debug_columns, debug_columns));
 }
 
 
