@@ -67,6 +67,10 @@ class ELM_ATSDriver : public Driver {
   // over the outer ELM timestep.  Returns the integrated key.
   Key setupIntegratedFlux_(const Key& flux_key, ELM::VarID varid);
 
+  void checkELMData_();
+  int checkField_(const Key& key, const Tag& tag, bool on_surface,
+                  double lower, double upper, std::ostream& os);
+
  private:
   Teuchos::RCP<Teuchos::ParameterList> elm_plist_;
 

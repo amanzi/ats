@@ -1,5 +1,10 @@
 #include <iostream>
 #include <fstream>
+#include <streambuf>
+#include <vector>
+#include <cerrno>
+#include <cstring>
+#include <fcntl.h>
 #include <unistd.h>
 #include <sys/resource.h>
 #include <filesystem>
@@ -28,6 +33,94 @@
 
 namespace ATS {
 
+namespace {
+
+// A streambuf for a logfile shared by all ranks.  Output is buffered, but only
+// complete lines are ever written, each batch in a single write() to a file
+// opened with O_APPEND, so that lines from different ranks never splice
+// together mid-line.
+class LineAppendBuf : public std::streambuf {
+ public:
+  explicit LineAppendBuf(const std::string& filename, std::size_t size = 1 << 16)
+    : buf_(size)
+  {
+    fd_ = ::open(filename.c_str(), O_WRONLY | O_APPEND | O_CREAT, 0644);
+    setp(buf_.data(), buf_.data() + buf_.size());
+  }
+
+  ~LineAppendBuf() override
+  {
+    writeLines_(true);
+    if (fd_ >= 0) ::close(fd_);
+  }
+
+ protected:
+  int_type overflow(int_type ch) override
+  {
+    writeLines_(false);
+    // a single line longer than the buffer must be written in pieces
+    if (pptr() == epptr()) writeLines_(true);
+    if (!traits_type::eq_int_type(ch, traits_type::eof())) {
+      *pptr() = traits_type::to_char_type(ch);
+      pbump(1);
+    }
+    return traits_type::not_eof(ch);
+  }
+
+  // called on flush (e.g. std::endl) -- partial lines are held back
+  int sync() override
+  {
+    writeLines_(false);
+    return 0;
+  }
+
+ private:
+  // Writes the buffer through its last newline (or all of it), keeping the rest.
+  void writeLines_(bool all)
+  {
+    char* begin = pbase();
+    char* end = pptr();
+    if (!all) {
+      while (end > begin && end[-1] != '\n') --end;
+    }
+
+    const char* p = begin;
+    std::size_t n = end - begin;
+    while (n > 0 && fd_ >= 0) {
+      ssize_t written = ::write(fd_, p, n);
+      if (written < 0) {
+        if (errno == EINTR) continue;
+        break;
+      }
+      p += written;
+      n -= written;
+    }
+
+    std::size_t remainder = pptr() - end;
+    std::memmove(begin, end, remainder);
+    setp(buf_.data(), buf_.data() + buf_.size());
+    pbump(static_cast<int>(remainder));
+  }
+
+  int fd_;
+  std::vector<char> buf_;
+};
+
+class LineAppendStream : public std::ostream {
+ public:
+  explicit LineAppendStream(const std::string& filename)
+    : std::ostream(nullptr), buf_(filename)
+  {
+    rdbuf(&buf_);
+  }
+
+ private:
+  LineAppendBuf buf_;
+};
+
+} // namespace
+
+
 ELM_ATSDriver*
 createELM_ATSDriver(MPI_Fint *f_comm, const char *infile, const char *logfile, int npfts) {
   // -- create communicator & get process rank
@@ -51,12 +144,22 @@ createELM_ATSDriver(MPI_Fint *f_comm, const char *infile, const char *logfile, i
       std::cerr << "ERROR: input file \"" << input_filename << "\" does not exist." << std::endl;
   }
 
-  VerboseObject::global_default_level = Teuchos::VERB_LOW;
+  VerboseObject::global_default_level = Teuchos::VERB_HIGH;
 
   // Open the ATS logfile once and install it as the Teuchos default ostream so
   // that all VerboseObjects share one file descriptor and writes are ordered.
+  //
+  // Most output is on rank 0, but VOs may "write on rank" another rank (e.g.
+  // debug cells owned by other ranks), so all ranks open the file.  Rank 0
+  // truncates it, then all ranks open in append mode, writing only whole lines
+  // (see LineAppendBuf), so that lines from different ranks are appended
+  // rather than overwriting or splicing into each other.
   if (!logfile_filename.empty()) {
-    auto fos = Teuchos::fancyOStream(Teuchos::rcp(new std::ofstream(logfile_filename)));
+    if (rank == 0) {
+      std::ofstream truncate(logfile_filename, std::ios::out | std::ios::trunc);
+    }
+    comm->Barrier();
+    auto fos = Teuchos::fancyOStream(Teuchos::rcp(new LineAppendStream(logfile_filename)));
     fos->setOutputToRootOnly(VerboseObject::global_writing_rank);
     Teuchos::VerboseObjectBase::setDefaultOStream(fos);
   }
@@ -449,6 +552,9 @@ void ELM_ATSDriver::advance(double dt)
         << std::endl;
     }
 
+    // make sure everything ELM just handed us is valid before using it
+    checkELMData_();
+
     // convert ELM water content units [m^3 water per m^3 volume] to ATS units [mol] before solving.
     //
     // NOTE: these were just marked as changed in a call to getFieldPtrW so no
@@ -512,6 +618,74 @@ void ELM_ATSDriver::advance(double dt)
   }
 
   ++elm_cycle_;
+}
+
+
+// Checks the data set by ELM (through getFieldPtrW) for NaNs, infs, and
+// out-of-range values.  Must be called before water contents are converted
+// from ELM units to ATS units.  Every rank throws if any rank finds a bad
+// value, so that the failure is collective.
+void ELM_ATSDriver::checkELMData_()
+{
+  const double inf = std::numeric_limits<double>::infinity();
+  std::stringstream errs;
+  int nbad = 0;
+
+  // parameters [-]
+  nbad += checkField_(base_poro_key_, Tags::NEXT, false, 0., 1., errs);
+
+  // potential fluxes -- sign is not constrained (e.g. condensation, dew)
+  nbad += checkField_(gross_water_source_key_, Tags::NEXT, true, -inf, inf, errs);
+  nbad += checkField_(pot_evap_key_, Tags::NEXT, true, -inf, inf, errs);
+  nbad += checkField_(pot_trans_key_, Tags::NEXT, true, -inf, inf, errs);
+
+  // old water contents, still in ELM units: ponded depth [m] and volumetric
+  // water content [m^3 water / m^3 volume]
+  nbad += checkField_(surf_wc_key_, Tags::CURRENT, true, 0., inf, errs);
+  nbad += checkField_(wc_key_, Tags::CURRENT, false, 0., 1., errs);
+
+  int nbad_global = 0;
+  comm_->SumAll(&nbad, &nbad_global, 1);
+  if (nbad_global > 0) {
+    if (nbad > 0) {
+      std::cerr << "ELM_ATSDriver: invalid data from ELM at ELM cycle " << elm_cycle_
+                << " on rank " << comm_->MyPID() << ":" << std::endl
+                << errs.str();
+    }
+    Errors::Message msg;
+    msg << "ELM_ATSDriver: " << nbad_global << " invalid values passed from ELM at ELM cycle "
+        << elm_cycle_ << " (see stderr for details).";
+    Exceptions::amanzi_throw(msg);
+  }
+}
+
+
+// Checks one field for non-finite values and values outside of [lower, upper].
+// Writes a line for each of (up to) the first 10 bad values to os, and returns
+// the number of bad values.
+int ELM_ATSDriver::checkField_(const Key& key, const Tag& tag, bool on_surface,
+                               double lower, double upper, std::ostream& os)
+{
+  const auto& vec = *S_->Get<CompositeVector>(key, tag).ViewComponent("cell", false);
+  const auto& mesh = on_surface ? *mesh_surf_ : *mesh_subsurf_;
+
+  int nbad = 0;
+  for (int c = 0; c != vec.MyLength(); ++c) {
+    double val = vec[0][c];
+    if (!std::isfinite(val) || val < lower || val > upper) {
+      if (nbad < 10) {
+        // cell indexing matches ELM's, which is column-major in subsurface cells
+        int col = on_surface ? c : c / ncells_per_col_;
+        os << "  " << key << "@" << tag.get() << " = " << val << " (valid range [" << lower
+           << ", " << upper << "]) in column " << col << " (ELM local index " << col + 1 << ")";
+        if (!on_surface) os << ", level " << c % ncells_per_col_ + 1;
+        os << ", cell GID " << mesh.getEntityGID(AmanziMesh::Entity_kind::CELL, c) << std::endl;
+      }
+      ++nbad;
+    }
+  }
+  if (nbad > 10) os << "  ... and " << nbad - 10 << " more bad values in " << key << std::endl;
+  return nbad;
 }
 
 
