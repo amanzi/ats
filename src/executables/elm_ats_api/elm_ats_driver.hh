@@ -104,8 +104,6 @@ class ELM_ATSDriver : public Driver {
 
   Key surf_mol_dens_key_;
   Key mol_dens_key_;
-  // Key surf_mass_dens_key_;
-  // Key subsurf_mass_dens_key_;
 
   Key surf_cv_key_;
   Key cv_key_;

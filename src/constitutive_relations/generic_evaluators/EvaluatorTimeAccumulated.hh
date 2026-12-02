@@ -26,17 +26,10 @@ accumulation interval T, (1/T) * integral(source dt), computed as:
 
 Multiplying the result by T recovers the time integral, so when the source is
 a flux this is conservative: it moves exactly the same total quantity over the
-interval as the source did.  This requires that ``accumulated tag`` be the tag
-at which the time integrator evaluates the flux (e.g. the NEXT tag of an
-implicit scheme), and that ``Update()`` be called once per successful inner
-step with that step's dt.
+interval as the source did.
 
 For ``min`` / ``max`` modes the result is the running pointwise
-minimum / maximum; accumulated time is still tracked so that ``Reset()``
-can initialise correctly.
-
-Both the result ``CompositeVector`` and the ``KEY_accumulated_dt`` scalar are
-checkpointed so that the accumulation survives restarts mid outer-step.
+minimum / maximum.
 
 `"evaluator type`" = `"time accumulated`"
 

@@ -236,18 +236,7 @@ ELM_ATSDriver::ELM_ATSDriver(const Teuchos::RCP<Teuchos::ParameterList>& plist,
     ncells_per_col_(-1),
     elm_plist_(Teuchos::sublist(Teuchos::sublist(plist, "cycle driver"), "ELM driver")),
     elm_cycle_(0)
-{
-  // Visualization and checkpointing are owned solely by time_advancer_
-  // (constructed in parseParameterList(), from this same plist's
-  // "visualization"/"checkpoint" sublists) and exposed here via the
-  // visualize()/checkpoint() methods below, which ELM calls explicitly
-  // between advance() calls, on its own history/restart cadence. This
-  // driver does not construct its own separate Visualization objects --
-  // doing so previously caused two independent objects to contend over the
-  // same output file, since both were built from the same "visualization"
-  // sublist and both called Visualization::CreateFiles() (which truncates
-  // the file), corrupting/emptying whichever object wrote last.
-}
+{}
 
 
 Key
@@ -375,14 +364,9 @@ ELM_ATSDriver::parseParameterList()
   // construct TimeAdvancer here so time_advancer_->setup() is called in Driver::setup()
   // before State::Setup() allocates memory.
   //
-  // Build a combined plist the same way ATSDriver::createTimeAdvancer_() does:
-  // done conditions + dt bounds from "cycle driver", vis/observations from
-  // plist_'s top-level sublists (they live at the XML root, not nested under
-  // "cycle driver" -- passing "cycle driver" alone, as this used to do, meant
-  // TimeAdvancer's plist_->isSublist("visualization") checked for a
-  // "visualization" sublist *inside* "cycle driver", which never exists, so
-  // the XML's real top-level "visualization" list was silently ignored).
-  // ELM controls checkpointing, so no checkpoint sublist is copied in.
+  // Build a combined plist the same way ATSDriver::createTimeAdvancer_() does,
+  // except that ELM controls checkpointing, so no checkpoint sublist is copied
+  // in.
   auto ta_plist = Teuchos::rcp(new Teuchos::ParameterList(plist_->sublist("cycle driver")));
   if (plist_->isSublist("observations"))
     ta_plist->sublist("observations") = plist_->sublist("observations");
@@ -608,6 +592,9 @@ void ELM_ATSDriver::advance(double dt)
     }
 
     // make sure everything ELM just handed us is valid before using it
+    //
+    // probably should turn this off for production, or put behind a DEBUG
+    // compiler directive
     checkELMData_();
 
     // convert ELM water content units [m^3 water per m^3 volume] to ATS units [mol] before solving.
