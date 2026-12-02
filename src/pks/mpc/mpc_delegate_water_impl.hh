@@ -77,10 +77,10 @@ MPCDelegateWater::ModifyCorrection_WaterSpurtDamp(double h,
         double my_damp = ((patm + cap_size_) - p_old) / (p_new - p_old);
         damp = std::min(damp, my_damp);
         if (vo_->os_OK(Teuchos::VERB_EXTREME))
-          std::cout << "   DAMPING THE SPURT (sc="
-                    << surf_mesh_->getMap(AmanziMesh::Entity_kind::CELL, false).GID(cs)
-                    << "): p_old = " << p_old << ", p_new = " << p_new << ", coef = " << my_damp
-                    << std::endl;
+          *vo_->os() << "   DAMPING THE SPURT (sc="
+                     << surf_mesh_->getMap(AmanziMesh::Entity_kind::CELL, false).GID(cs)
+                     << "): p_old = " << p_old << ", p_new = " << p_new << ", coef = " << my_damp
+                     << std::endl;
       }
     }
 
@@ -132,24 +132,24 @@ MPCDelegateWater::ModifyCorrection_WaterSpurtCap(double h,
 
         n_modified++;
         if (vo_->os_OK(Teuchos::VERB_HIGH))
-          std::cout << "  CAPPING THE SPURT (sc="
-                    << surf_mesh_->getMap(AmanziMesh::Entity_kind::CELL, false).GID(cs) << ",f="
-                    << u->SubVector(i_domain_)
-                         ->Data()
-                         ->Mesh()
-                         ->getMap(AmanziMesh::Entity_kind::FACE, false)
-                         .GID(f)
-                    << "): p_old = " << p_old << ", p_new = " << p_new
-                    << ", p_capped = " << p_old - p_corrected << std::endl;
+          *vo_->os() << "  CAPPING THE SPURT (sc="
+                     << surf_mesh_->getMap(AmanziMesh::Entity_kind::CELL, false).GID(cs) << ",f="
+                     << u->SubVector(i_domain_)
+                          ->Data()
+                          ->Mesh()
+                          ->getMap(AmanziMesh::Entity_kind::FACE, false)
+                          .GID(f)
+                     << "): p_old = " << p_old << ", p_new = " << p_new
+                     << ", p_capped = " << p_old - p_corrected << std::endl;
       } else if ((p_new < patm) && (p_old > patm)) {
         // strange attempt to kick NKA when it goes back under?
         // double p_corrected = p_old - (patm - cap_size_);
         // domain_Pu_f.set<FaceEntity>(f, p_corrected);
         n_modified++;
         if (vo_->os_OK(Teuchos::VERB_HIGH))
-          std::cout << "  INVERSE SPURT (sc="
-                    << surf_mesh_->getMap(AmanziMesh::Entity_kind::CELL, false).GID(cs)
-                    << "): p_old = " << p_old << ", p_new = " << p_new << std::endl;
+          *vo_->os() << "  INVERSE SPURT (sc="
+                     << surf_mesh_->getMap(AmanziMesh::Entity_kind::CELL, false).GID(cs)
+                     << "): p_old = " << p_old << ", p_new = " << p_new << std::endl;
       }
     }
   }
@@ -185,10 +185,10 @@ MPCDelegateWater::ModifyCorrection_SaturatedSpurtDamp(double h,
         double my_damp = ((patm + cap_size_) - p_old) / (p_new - p_old);
         damp = std::min(damp, my_damp);
         if (vo_->os_OK(Teuchos::VERB_EXTREME))
-          std::cout << "   DAMPING THE SATURATED SPURT (c="
-                    << domain_mesh_->getMap(AmanziMesh::Entity_kind::CELL, false).GID(c)
-                    << "): p_old = " << p_old << ", p_new = " << p_new << ", coef = " << my_damp
-                    << std::endl;
+          *vo_->os() << "   DAMPING THE SATURATED SPURT (c="
+                     << domain_mesh_->getMap(AmanziMesh::Entity_kind::CELL, false).GID(c)
+                     << "): p_old = " << p_old << ", p_new = " << p_new << ", coef = " << my_damp
+                     << std::endl;
       }
     }
 
@@ -233,10 +233,10 @@ MPCDelegateWater::ModifyCorrection_SaturatedSpurtCap(double h,
         domain_Pu_c[0][c] = p_old - (patm + cap_size_);
         n_modified++;
         if (vo_->os_OK(Teuchos::VERB_HIGH))
-          std::cout << "  CAPPING THE SATURATED SPURT (c="
-                    << domain_mesh_->getMap(AmanziMesh::Entity_kind::CELL, false).GID(c)
-                    << "): p_old = " << p_old << ", p_new = " << p_new
-                    << ", p_capped = " << p_old - domain_Pu_c[0][c] << std::endl;
+          *vo_->os() << "  CAPPING THE SATURATED SPURT (c="
+                     << domain_mesh_->getMap(AmanziMesh::Entity_kind::CELL, false).GID(c)
+                     << "): p_old = " << p_old << ", p_new = " << p_new
+                     << ", p_capped = " << p_old - domain_Pu_c[0][c] << std::endl;
       }
     }
   }
@@ -272,10 +272,10 @@ MPCDelegateWater::ModifyCorrection_DesaturatedSpurtDamp(double h,
         double my_damp = ((patm - cap_size_) - p_old) / (p_new - p_old);
         damp = std::min(damp, my_damp);
         if (vo_->os_OK(Teuchos::VERB_EXTREME))
-          std::cout << "   DAMPING THE DESATURATED SPURT (c="
-                    << domain_mesh_->getMap(AmanziMesh::Entity_kind::CELL, false).GID(c)
-                    << "): p_old = " << p_old << ", p_new = " << p_new << ", coef = " << my_damp
-                    << std::endl;
+          *vo_->os() << "   DAMPING THE DESATURATED SPURT (c="
+                     << domain_mesh_->getMap(AmanziMesh::Entity_kind::CELL, false).GID(c)
+                     << "): p_old = " << p_old << ", p_new = " << p_new << ", coef = " << my_damp
+                     << std::endl;
       }
     }
 
@@ -320,10 +320,10 @@ MPCDelegateWater::ModifyCorrection_DesaturatedSpurtCap(double h,
         domain_Pu_c[0][c] = p_old - (patm - cap_size_);
         n_modified++;
         if (vo_->os_OK(Teuchos::VERB_HIGH))
-          std::cout << "  CAPPING THE DESATURATED SPURT (c="
-                    << domain_mesh_->getMap(AmanziMesh::Entity_kind::CELL, false).GID(c)
-                    << "): p_old = " << p_old << ", p_new = " << p_new
-                    << ", p_capped = " << p_old - domain_Pu_c[0][c] << std::endl;
+          *vo_->os() << "  CAPPING THE DESATURATED SPURT (c="
+                     << domain_mesh_->getMap(AmanziMesh::Entity_kind::CELL, false).GID(c)
+                     << "): p_old = " << p_old << ", p_new = " << p_new
+                     << ", p_capped = " << p_old - domain_Pu_c[0][c] << std::endl;
       }
     }
   }
@@ -422,19 +422,19 @@ MPCDelegateWater::ModifyPredictor_WaterSpurtDamp(double h, const Teuchos::RCP<Tr
         double my_damp = ((patm + cap_size_) - p_old) / (p_new - p_old);
         damp = std::min(damp, my_damp);
         if (vo_->os_OK(Teuchos::VERB_EXTREME))
-          std::cout << "   DAMPING THE SPURT (1st over) (sc="
-                    << surf_mesh_->getMap(AmanziMesh::Entity_kind::CELL, false).GID(cs)
-                    << "): p_old = " << p_old << ", p_new = " << p_new << ", coef = " << my_damp
-                    << std::endl;
+          *vo_->os() << "   DAMPING THE SPURT (1st over) (sc="
+                     << surf_mesh_->getMap(AmanziMesh::Entity_kind::CELL, false).GID(cs)
+                     << "): p_old = " << p_old << ", p_new = " << p_new << ", coef = " << my_damp
+                     << std::endl;
       } else if ((p_old > patm) && (p_new - p_old > p_old - patm)) {
         // second over
         double my_damp = ((patm + 2 * (p_old - patm)) - p_old) / (p_new - p_old);
         damp = std::min(damp, my_damp);
         if (vo_->os_OK(Teuchos::VERB_EXTREME))
-          std::cout << "   DAMPING THE SPURT (2nd over) (sc="
-                    << surf_mesh_->getMap(AmanziMesh::Entity_kind::CELL, false).GID(cs)
-                    << "): p_old = " << p_old << ", p_new = " << p_new << ", coef = " << my_damp
-                    << std::endl;
+          *vo_->os() << "   DAMPING THE SPURT (2nd over) (sc="
+                     << surf_mesh_->getMap(AmanziMesh::Entity_kind::CELL, false).GID(cs)
+                     << "): p_old = " << p_old << ", p_new = " << p_new << ", coef = " << my_damp
+                     << std::endl;
       }
     }
 
@@ -464,10 +464,10 @@ MPCDelegateWater::ModifyPredictor_WaterSpurtDamp(double h, const Teuchos::RCP<Tr
           domain_pnew_f.set<FaceEntity>(f, new_value);
           surf_pnew_c[0][cs] = new_value;
           if (vo_->os_OK(Teuchos::VERB_HIGH))
-            std::cout << "  CAPPING THE SPURT (1st over) (sc="
-                      << surf_mesh_->getMap(AmanziMesh::Entity_kind::CELL, false).GID(cs)
-                      << "): p_old = " << p_old << ", p_new = " << p_new
-                      << ", p_capped = " << new_value << std::endl;
+            *vo_->os() << "  CAPPING THE SPURT (1st over) (sc="
+                       << surf_mesh_->getMap(AmanziMesh::Entity_kind::CELL, false).GID(cs)
+                       << "): p_old = " << p_old << ", p_new = " << p_new
+                       << ", p_capped = " << new_value << std::endl;
         } else if ((p_old > patm) && (p_new - p_old > p_old - patm)) {
           // second over
           double new_value = patm + 2 * (p_old - patm);
@@ -475,10 +475,10 @@ MPCDelegateWater::ModifyPredictor_WaterSpurtDamp(double h, const Teuchos::RCP<Tr
           surf_pnew_c[0][cs] = new_value;
 
           if (vo_->os_OK(Teuchos::VERB_HIGH))
-            std::cout << "  CAPPING THE SPURT (2nd over) (sc="
-                      << surf_mesh_->getMap(AmanziMesh::Entity_kind::CELL, false).GID(cs)
-                      << "): p_old = " << p_old << ", p_new = " << p_new
-                      << ", p_capped = " << new_value << std::endl;
+            *vo_->os() << "  CAPPING THE SPURT (2nd over) (sc="
+                       << surf_mesh_->getMap(AmanziMesh::Entity_kind::CELL, false).GID(cs)
+                       << "): p_old = " << p_old << ", p_new = " << p_new
+                       << ", p_capped = " << new_value << std::endl;
         } else {
           surf_pnew_c[0][cs] = domain_pnew_f.get<FaceEntity>(f);
         }

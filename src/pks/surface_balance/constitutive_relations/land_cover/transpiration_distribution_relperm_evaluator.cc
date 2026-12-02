@@ -205,6 +205,8 @@ TranspirationDistributionRelPermEvaluator::Evaluate_(const State& S,
   const Epetra_MultiVector& potential_trans =
     *S.Get<CompositeVector>(potential_trans_key_, tag).ViewComponent("cell", false);
 
+  // cells in no land cover region are never visited below and transpire nothing
+  result[0]->PutScalar(0.);
   Epetra_MultiVector& trans_v = *result[0]->ViewComponent("cell", false);
   Epetra_MultiVector& plant_pc_v = *result[1]->ViewComponent("cell", false);
 
