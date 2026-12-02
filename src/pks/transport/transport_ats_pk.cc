@@ -125,20 +125,24 @@ Transport_ATS::parseParameterList()
   if (plist_->isSublist("molecular diffusivity [m^2 s^-1]")) {
     is_diffusion_ = true;
 
-    // NOTE: here we use a molecular diffusivity that is either non-negative
-    // for scalar values or -1 for field-based values.
-    molec_diff_key_ = Keys::readKey(*plist_, domain_, "molecular diffusivity", "molecular_diffusivity");
-    molec_diff_ = readParameterMapByComponent(plist_->sublist("molecular diffusivity [m^2 s^-1]"), 0.,
-      molec_diff_key_);
+    // molecular diffusivity is a scalar per component
+    molec_diff_ = readParameterMapByComponent(plist_->sublist("molecular diffusivity [m^2 s^-1]"), 0.);
 
+    // here we use phase dependent tortuosity either a scalar or from an evaluator
+    std::string phase = plist_->get<std::string>("transport phase", "aqueous");
+    Key tort_base_key = Keys::readKey(*plist_, domain_, "tortuosity", "tortuosity");
+    tort_key_ = tort_base_key + "." + phase;
     Teuchos::ParameterList& tort_list = plist_->sublist("tortuosity [-]");
-    std::string phase = plist_->get<std::string>("diffusivity phase", "aqueous");
-    if (tort_list.numParams() > 0 && !tort_list.isParameter(phase)) {
+    if (tort_list.numParams() > 0 && !tort_list.isParameter(phase) &&
+        !S_->HasEvaluatorList(tort_key_)) {
       Errors::Message msg;
       msg << "In transport pk for \"" << name_ << "\": the phase \"" << phase
-          << "\" given in \"diffusivity phase\" is not provided in tortuosity list.";
+          << "\" given in \"diffusivity phase\" is neither provided in the "
+          << "tortuosity list nor as an evaluator \"" << tort_key_ << "\".";
+      Exceptions::amanzi_throw(msg);
     }
-    tortuosity_ = tort_list.get<double>(phase, 1.);
+    ParameterMap tort_map = readParameterMapByPhase(tort_list, 1., tort_base_key);
+    tortuosity_ = tort_map[phase];
   }
 
   // is there dispersion?
@@ -227,33 +231,32 @@ Transport_ATS::parseParameterList()
 
 
 Transport_ATS::ParameterMap
-Transport_ATS::readParameterMapByComponent(Teuchos::ParameterList& plist, double default_val,
-        const Key& field_key, double field_val)
+Transport_ATS::readParameterMapByComponent(Teuchos::ParameterList& plist, double default_val)
 {
   Transport_ATS::ParameterMap map;
   for (int i = 0; i != num_components_; ++i) {
-    if (plist.isParameter(component_names_[i])) {
-      // scalar
-      map[component_names_[i]] = plist.get<double>(component_names_[i]);
-    } else if (!field_key.empty() && S_->HasEvaluatorList(field_key + "." + component_names_[i])) {
-      // field-based
-      map[component_names_[i]] = field_val;
-    } else {
-      // default value scalar
-      map[component_names_[i]] = default_val;
-    }
+    map[component_names_[i]] = plist.get<double>(component_names_[i], default_val);
   }
   return map;
 }
 
 
 Transport_ATS::ParameterMap
-Transport_ATS::readParameterMapByPhase(Teuchos::ParameterList& plist, double default_val)
+Transport_ATS::readParameterMapByPhase(Teuchos::ParameterList& plist, double default_val,
+        const Key& field_key, double field_val)
 {
   Transport_ATS::ParameterMap map;
-  map["aqueous"] = plist.get<double>("aqueous", default_val);
-  map["solid"] = plist.get<double>("solid", default_val);
-  map["gaseous"] = plist.get<double>("gaseous", default_val);
+  for (const std::string phase: {"aqueous", "solid", "gaseous"}) {
+    if (plist.isParameter(phase)) {
+      // scalar
+      map[phase] = plist.get<double>(phase);
+    } else if (!field_key.empty() && S_->HasEvaluatorList(field_key + "." + phase)) {
+      // field-based
+      map[phase] = field_val;
+    } else {
+      map[phase] = default_val;
+    }
+  }
   return map;
 }
 
@@ -335,16 +338,10 @@ Transport_ATS::SetupTransport_()
     S_->RequireEvaluator(dispersion_tensor_key_, tag_next_);
   }
 
-  // field- and component-based diffusivity (as opposed to component-based scalers)
-  if (is_diffusion_) {
-    // NOTE: should probably be at current?  Aren't these treated explicitly? --ETC
-    for (const auto& name_val : molec_diff_) {
-      if (std::isnan(name_val.second)) {
-        requireEvaluatorAtNext(molec_diff_key_+"."+name_val.first, tag_next_, *S_)
-          .SetMesh(mesh_)
-          ->AddComponent("cell", AmanziMesh::Entity_kind::CELL, 1);
-      }
-    }
+  if (is_diffusion_ && std::isnan(tortuosity_)) {
+    requireEvaluatorAtNext(tort_key_, tag_next_, *S_)
+      .SetMesh(mesh_)
+      ->AddComponent("cell", AmanziMesh::Entity_kind::CELL, 1);
   }
 
   // operator and boundary conditions for diffusion/dispersion solve
@@ -1039,7 +1036,6 @@ Transport_ATS::AdvanceDispersionDiffusion_(double t_old, double t_new)
   // first step  -- aqueous dispersion + diffusion
   //
   if (is_dispersion_) {
-    //
     // The dispersion tensor is consistent for all aqueous phase components.
     S_->GetEvaluator(dispersion_tensor_key_, tag_next_).Update(*S_, name_);
     (*D_) = S_->Get<TensorVector>(dispersion_tensor_key_, tag_next_);
@@ -1057,10 +1053,14 @@ Transport_ATS::AdvanceDispersionDiffusion_(double t_old, double t_new)
   // change and can be reused.
   double md_old(0.0);
 
-  if (S_->HasEvaluator(molec_diff_key_, tag_next_))
-    S_->GetEvaluator(molec_diff_key_, tag_next_).Update(*S_, name_);
+  Epetra_MultiVector const * tort_field = nullptr;
+  if (is_diffusion_ && std::isnan(tortuosity_)) {
+    // is a field-based value
+    S_->GetEvaluator(tort_key_, tag_next_).Update(*S_, name_);
+    tort_field = &*S_->Get<CompositeVector>(tort_key_, tag_next_)
+      .ViewComponent("cell", false);
+  }
 
-  Epetra_MultiVector const * molec_diff_i_prev = nullptr;
   for (int i = 0; i != num_aqueous_; ++i) {
     // Set Dirichlet_BC for Diffusion
     if (enforce_bc_) PopulateBoundaryData_(i, *diff_bcs_);
@@ -1068,28 +1068,17 @@ Transport_ATS::AdvanceDispersionDiffusion_(double t_old, double t_new)
     // add molecular diffusion to the dispersion tensor
     bool changed_tensor(false);
     if (is_diffusion_) {
-      Epetra_MultiVector const * molec_diff_i = nullptr;
-      if (std::isnan(molec_diff_[component_names_[i]])) {
-        // is a field-based value
-        S_->GetEvaluator(molec_diff_key_+"."+component_names_[i], tag_next_).Update(*S_, name_);
-        molec_diff_i = &*S_->Get<CompositeVector>(molec_diff_key_+"."+component_names_[i], tag_next_)
-          .ViewComponent("cell", false);
-      }
-
-      // loop over each cell and compute the difference
-      for (int c = 0; c != cv.MyLength(); ++c) {
-        double md_new = molec_diff_i ? (*molec_diff_i)[0][c] * tortuosity_
-          : molec_diff_[component_names_[i]] * tortuosity_;
-        double md_old = molec_diff_i_prev ? (*molec_diff_i_prev)[0][c] * tortuosity_
-          : i == 0 ? 0. : molec_diff_[component_names_[i-1]] * tortuosity_;
-        double md_change = md_new - md_old;
-        if (std::abs(md_change) > 1.e-12) {
-          // shift the tensor diagonal by the lwc * delta diff coef
-          (*D_)[c] += md_change * lwc[0][c] / cv[0][c];
+      double md_new = molec_diff_[component_names_[i]];
+      double md_change = md_new - md_old;
+      if (std::abs(md_change) > 1.e-12) {
+        // shift the tensor diagonal by the lwc * delta diff coef * tort
+        for (int c = 0; c != cv.MyLength(); ++c) {
+          double tort = tort_field ? (*tort_field)[0][c] : tortuosity_;
+          (*D_)[c] += md_change * tort * lwc[0][c] / cv[0][c];
         }
+        md_old = md_new;
         changed_tensor = true;
       }
-      molec_diff_i_prev = molec_diff_i;
     }
 
     //

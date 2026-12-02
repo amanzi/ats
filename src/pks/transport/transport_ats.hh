@@ -68,6 +68,9 @@ evaluator`".
      this flag to determine whether to do dispersion. If NOT set, then look for
      a dispersivity key and evaluator.
      
+   * `"diffusion phase`" ``[string]`` **aqueous** Can be either `aqueous` for
+     transport in liquid phase or `gaseous` for transport in gas phase.
+
    * `"tortuosity [-]`" ``[tortuosity-spec]`` See below, used in dispersion.
 
    * `"has advection`" ``[bool]`` **true** If true, do advection.
@@ -154,7 +157,10 @@ Note, this is not dispersion, but strictly isotropic diffusion.
      diffusivity of liquid solutes, [-].
 
    * `"gaseous`" ``[double]`` Defines tortuosity for calculating
-     diffusivity of gas solutes, [-].  Not currently implemented!
+     diffusivity of gas solutes, [-].
+
+   * tortuosity can also be given as an evaluator through tortuosity.<phase>
+     where phase can be either `"aqueous`" or `"gaseous`".
 
 
 .. _transport-source-spec:
@@ -260,9 +266,9 @@ class Transport_ATS : public PK_Physical_Default {
  protected:
   // component-based or phase-based parameters
   using ParameterMap = std::map<std::string, double>;
-  ParameterMap readParameterMapByComponent(Teuchos::ParameterList& plist, double default_val,
+  ParameterMap readParameterMapByComponent(Teuchos::ParameterList& plist, double default_val);
+  ParameterMap readParameterMapByPhase(Teuchos::ParameterList& plist, double default_val,
           const Key& field_key = Key(), double field_val = std::numeric_limits<double>::quiet_NaN());
-  ParameterMap readParameterMapByPhase(Teuchos::ParameterList& plist, double default_val);
 
   // transport physics members
   // -- calculation of a stable timestep needs saturations and darcy flux
@@ -331,7 +337,7 @@ class Transport_ATS : public PK_Physical_Default {
   Key source_key_;
   bool is_new_style_source_term_;
   Key cv_key_;
-  Key molec_diff_key_;
+  Key tort_key_;
 
   // workspace
   Key solid_residue_mass_key_; // residue -- mass that was left behind by water
