@@ -119,8 +119,10 @@ TranspirationDistributionEvaluator::Evaluate_(const State& S,
         double f_wp_total = 0.;
         double var_dz = 0.;
         for (auto c : subsurf_mesh.columns.getCells(sc)) {
-          column_total += f_wp[0][c] * f_root[0][c] * cv[0][c];
-          result_v[0][c] = f_wp[0][c] * f_root[0][c];
+          // root_fraction already sums to 1 over the column, so the weight is not multiplied
+          // by cell volume; dividing by cv turns the cell's share into a rate per volume
+          column_total += f_wp[0][c] * f_root[0][c];
+          result_v[0][c] = f_wp[0][c] * f_root[0][c] / cv[0][c];
           if (f_wp[0][c] * f_root[0][c] > 0) var_dz += cv[0][c];
         }
 
