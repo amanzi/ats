@@ -14,7 +14,6 @@
 #include "Mesh.hh"
 #include "MeshPartition.hh"
 #include "Key.hh"
-#include "Visualization.hh"
 #include "driver.hh"
 
 #include "ats_variables.hh"
@@ -47,9 +46,11 @@ class ELM_ATSDriver : public Driver {
   void parseParameterList();
   void setup();
   void initialize();
-  void advance(double dt, bool checkpoint, bool vis);
+  void advance(double dt);
   void advanceTest();
   void finalize();
+  void visualize();
+  void checkpoint();
 
   void setScalar(const ELM::VarID& scalar_id, double in);
   double getScalar(const ELM::VarID& scalar_id);
@@ -61,11 +62,14 @@ class ELM_ATSDriver : public Driver {
 
  private:
   void initValue_(const Key& key, double value = 0.);
-  bool visualize_(bool force = false);
 
-  // Wraps a raw flux key with an EvaluatorTimeAccumulated that integrates it
-  // over the outer ELM timestep.  Returns the integrated key.
-  Key setupIntegratedFlux_(const Key& flux_key, ELM::VarID varid);
+  // Wraps a raw flux key with an EvaluatorTimeAccumulated that computes its
+  // integral average over the outer ELM timestep.  Returns the averaged key.
+  Key setupIntegralAverageFlux_(const Key& flux_key, ELM::VarID varid);
+
+  void checkELMData_();
+  int checkField_(const Key& key, const Tag& tag, bool on_surface,
+                  double lower, double upper, std::ostream& os);
 
  private:
   Teuchos::RCP<Teuchos::ParameterList> elm_plist_;
@@ -100,8 +104,6 @@ class ELM_ATSDriver : public Driver {
 
   Key surf_mol_dens_key_;
   Key mol_dens_key_;
-  // Key surf_mass_dens_key_;
-  // Key subsurf_mass_dens_key_;
 
   Key surf_cv_key_;
   Key cv_key_;
@@ -111,7 +113,6 @@ class ELM_ATSDriver : public Driver {
   std::map<ELM::VarID, KeyTag> key_map_;
 
   int elm_cycle_;
-  std::vector<Teuchos::RCP<Amanzi::Visualization>> visualization_;
 };
 
 
@@ -119,7 +120,9 @@ class ELM_ATSDriver : public Driver {
 // Nonmember constructor/factory reads file, converts comm to the right type.
 //
 ELM_ATSDriver*
-createELM_ATSDriver(MPI_Fint *f_comm, const char *infile, const char *logfile, int npfts=17);
+createELM_ATSDriver(MPI_Fint *f_comm, const char *infile, const char *logfile,
+                    int verbosity, int n_debug_columns, const int *debug_columns,
+                    int npfts=17);
 
 } // namespace ATS
 

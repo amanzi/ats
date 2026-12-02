@@ -19,12 +19,12 @@ EvaluatorTimeAccumulated::EvaluatorTimeAccumulated(Teuchos::ParameterList& plist
   const auto& my_key = my_keys_.front().first;
   const auto& my_tag = my_keys_.front().second;
 
-  accumulation_type_ = plist_.get<std::string>("accumulation type", "integral");
-  if (accumulation_type_ != "integral" && accumulation_type_ != "min" &&
+  accumulation_type_ = plist_.get<std::string>("accumulation type", "integral average");
+  if (accumulation_type_ != "integral average" && accumulation_type_ != "min" &&
       accumulation_type_ != "max") {
     Errors::Message msg;
     msg << "EvaluatorTimeAccumulated for \"" << my_key << "\": invalid \"accumulation type\" \""
-        << accumulation_type_ << "\", must be one of: integral, min, max";
+        << accumulation_type_ << "\", must be one of: integral average, min, max";
     Exceptions::amanzi_throw(msg);
   }
 
@@ -96,7 +96,7 @@ EvaluatorTimeAccumulated::Update_(State& S)
     // cv is read and overwritten in place — valid because we own it
     auto& cv = S.GetW<CompositeVector>(cv_key, cv_tag, cv_key);
 
-    if (accumulation_type_ == "integral") {
+    if (accumulation_type_ == "integral average") {
       double total_dt = acc_dt + dt_inner;
       for (const auto& comp : cv) {
         auto& res = *cv.ViewComponent(comp, false);
@@ -128,7 +128,6 @@ EvaluatorTimeAccumulated::Update_(State& S)
     if (vo_.os_OK(Teuchos::VERB_EXTREME)) {
       Teuchos::OSTab tab = vo_.getOSTab();
       *vo_.os() << "Updated time accumulation time from " << acc_dt << " to " << acc_dt + dt_inner << std::endl;
-      cv.Print(std::cout);
     }
   }
 }

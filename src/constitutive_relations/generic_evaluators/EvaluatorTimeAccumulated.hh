@@ -9,7 +9,7 @@
 
 /*!
 
-Accumulates a field pointwise over time, computing either a time-integrated
+Accumulates a field pointwise over time, computing either an integral
 average, a running maximum, or a running minimum.
 
 This evaluator is designed for use with subcycled MPCs.  It lives at
@@ -19,24 +19,25 @@ This evaluator is designed for use with subcycled MPCs.  It lives at
 ``Reset()`` at the start of each outer timestep and ``Update()`` after each
 successful inner step.
 
-For ``integral`` mode the result is the time-weighted mean:
+For ``integral average`` mode the result is the integral average over the
+accumulation interval T, (1/T) * integral(source dt), computed as:
 
   new_val = (old_val * acc_dt + source * dt) / (acc_dt + dt)
 
-For ``min`` / ``max`` modes the result is the running pointwise
-minimum / maximum; accumulated time is still tracked so that ``Reset()``
-can initialise correctly.
+Multiplying the result by T recovers the time integral, so when the source is
+a flux this is conservative: it moves exactly the same total quantity over the
+interval as the source did.
 
-Both the result ``CompositeVector`` and the ``KEY_accumulated_dt`` scalar are
-checkpointed so that the accumulation survives restarts mid outer-step.
+For ``min`` / ``max`` modes the result is the running pointwise
+minimum / maximum.
 
 `"evaluator type`" = `"time accumulated`"
 
 .. _evaluator-time-accumulated-spec:
 .. admonition:: evaluator-time-accumulated-spec
 
-   * `"accumulation type`" ``[string]`` **"integral"** One of ``integral``,
-     ``min``, or ``max``.
+   * `"accumulation type`" ``[string]`` **"integral average"** One of
+     ``integral average``, ``min``, or ``max``.
 
    * `"accumulated key`" ``[string]`` **my_key** Key of the field to
      accumulate.  Defaults to the same key as this evaluator.
@@ -80,7 +81,7 @@ class EvaluatorTimeAccumulated : public EvaluatorSecondary {
  protected:
   Key accumulated_key_;
   Tag accumulated_tag_;
-  std::string accumulation_type_;  // "integral", "min", "max"
+  std::string accumulation_type_;  // "integral average", "min", "max"
 
   // my_keys_[0] = {key, tag}         — the CV result
   // my_keys_[1] = {acc_dt_key, tag}  — the accumulated-dt scalar

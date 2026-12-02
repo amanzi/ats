@@ -27,14 +27,18 @@ extern "C"
 // allocate, call constructor and cast ptr to opaque ELM_ATSDriver_ptr
 ELM_ATSDriver_ptr ats_create(MPI_Fint* f_comm,
                              const char* input_filename,
-                             const char* logfile_filename)
+                             const char* logfile_filename,
+                             int verbosity,
+                             int n_debug_columns,
+                             const int* debug_columns)
 {
   // Initialize Kokkos if ELM hasn't already (for near future, it won't)
   if (!Kokkos::is_initialized()) {
     Kokkos::initialize();
     ats_kokkos_init = true;
   }
-  return reinterpret_cast<ELM_ATSDriver_ptr>(ATS::createELM_ATSDriver(f_comm, input_filename, logfile_filename));
+  return reinterpret_cast<ELM_ATSDriver_ptr>(ATS::createELM_ATSDriver(
+    f_comm, input_filename, logfile_filename, verbosity, n_debug_columns, debug_columns));
 }
 
 
@@ -104,11 +108,9 @@ void ats_initialize(ELM_ATSDriver_ptr ats)
 
 // call driver advance(dt)
 void ats_advance(ELM_ATSDriver_ptr ats,
-                   double dt,
-                   bool checkpoint,
-                   bool visualize)
+                 double dt)
 {
-  reinterpret_cast<ATS::ELM_ATSDriver*>(ats)->advance(dt, checkpoint, visualize);
+  reinterpret_cast<ATS::ELM_ATSDriver*>(ats)->advance(dt);
 }
 
 
@@ -117,6 +119,20 @@ void ats_advance_test(ELM_ATSDriver_ptr ats)
 {
   reinterpret_cast<ATS::ELM_ATSDriver*>(ats)->advanceTest();
 }
+
+
+// call driver visualize
+void ats_visualize(ELM_ATSDriver_ptr ats)
+{
+  reinterpret_cast<ATS::ELM_ATSDriver*>(ats)->visualize();
+}
+
+// call driver checkpoint
+void ats_checkpoint(ELM_ATSDriver_ptr ats)
+{
+  reinterpret_cast<ATS::ELM_ATSDriver*>(ats)->checkpoint();
+}
+
 
 //
 // Memory movement/data passing

@@ -1,5 +1,11 @@
 #include <iostream>
 #include <fstream>
+#include <streambuf>
+#include <vector>
+#include <algorithm>
+#include <cerrno>
+#include <cstring>
+#include <fcntl.h>
 #include <unistd.h>
 #include <sys/resource.h>
 #include <filesystem>
@@ -28,8 +34,137 @@
 
 namespace ATS {
 
+namespace {
+
+// A streambuf for a logfile shared by all ranks.  Output is buffered, but only
+// complete lines are ever written, each batch in a single write() to a file
+// opened with O_APPEND, so that lines from different ranks never splice
+// together mid-line.
+class LineAppendBuf : public std::streambuf {
+ public:
+  explicit LineAppendBuf(const std::string& filename, std::size_t size = 1 << 16)
+    : buf_(size)
+  {
+    fd_ = ::open(filename.c_str(), O_WRONLY | O_APPEND | O_CREAT, 0644);
+    setp(buf_.data(), buf_.data() + buf_.size());
+  }
+
+  ~LineAppendBuf() override
+  {
+    writeLines_(true);
+    if (fd_ >= 0) ::close(fd_);
+  }
+
+ protected:
+  int_type overflow(int_type ch) override
+  {
+    writeLines_(false);
+    // a single line longer than the buffer must be written in pieces
+    if (pptr() == epptr()) writeLines_(true);
+    if (!traits_type::eq_int_type(ch, traits_type::eof())) {
+      *pptr() = traits_type::to_char_type(ch);
+      pbump(1);
+    }
+    return traits_type::not_eof(ch);
+  }
+
+  // called on flush (e.g. std::endl) -- partial lines are held back
+  int sync() override
+  {
+    writeLines_(false);
+    return 0;
+  }
+
+ private:
+  // Writes the buffer through its last newline (or all of it), keeping the rest.
+  void writeLines_(bool all)
+  {
+    char* begin = pbase();
+    char* end = pptr();
+    if (!all) {
+      while (end > begin && end[-1] != '\n') --end;
+    }
+
+    const char* p = begin;
+    std::size_t n = end - begin;
+    while (n > 0 && fd_ >= 0) {
+      ssize_t written = ::write(fd_, p, n);
+      if (written < 0) {
+        if (errno == EINTR) continue;
+        break;
+      }
+      p += written;
+      n -= written;
+    }
+
+    std::size_t remainder = pptr() - end;
+    std::memmove(begin, end, remainder);
+    setp(buf_.data(), buf_.data() + buf_.size());
+    pbump(static_cast<int>(remainder));
+  }
+
+  int fd_;
+  std::vector<char> buf_;
+};
+
+class LineAppendStream : public std::ostream {
+ public:
+  explicit LineAppendStream(const std::string& filename)
+    : std::ostream(nullptr), buf_(filename)
+  {
+    rdbuf(&buf_);
+  }
+
+ private:
+  LineAppendBuf buf_;
+};
+
+// Appends debug_columns (surface cell GIDs) to the debug cells of the
+// overland flow PKs on the surface domain.
+void
+addSurfaceDebugCells(Teuchos::ParameterList& plist, int n_debug_columns, const int* debug_columns)
+{
+  auto& elm_list = plist.sublist("cycle driver").sublist("ELM driver");
+  Key domain_subsurf = Keys::readDomain(elm_list, "domain", "domain");
+  Key domain_surf = Keys::readDomainHint(elm_list, domain_subsurf, "subsurface", "surface");
+
+  int n_pks = 0;
+  auto& pks_list = plist.sublist("PKs");
+  for (auto pk_item = pks_list.begin(); pk_item != pks_list.end(); ++pk_item) {
+    const std::string& pk_name = pks_list.name(pk_item);
+    if (!pks_list.isSublist(pk_name)) continue;
+    auto& pk_list = pks_list.sublist(pk_name);
+    if (!pk_list.isType<std::string>("domain name") || !pk_list.isType<std::string>("PK type"))
+      continue;
+    if (pk_list.get<std::string>("domain name") != domain_surf ||
+        !Keys::starts_with(pk_list.get<std::string>("PK type"), "overland flow"))
+      continue;
+
+    auto debug_cells =
+      pk_list.get<Teuchos::Array<int>>("debug cells", Teuchos::Array<int>());
+    for (int i = 0; i != n_debug_columns; ++i) {
+      if (std::find(debug_cells.begin(), debug_cells.end(), debug_columns[i]) == debug_cells.end())
+        debug_cells.push_back(debug_columns[i]);
+    }
+    pk_list.set("debug cells", debug_cells);
+    ++n_pks;
+  }
+
+  if (n_pks == 0) {
+    Errors::Message msg;
+    msg << "ELM_ATSDriver: ELM requested debug columns, but there is no overland flow PK on domain \""
+        << domain_surf << "\" to add them to.";
+    Exceptions::amanzi_throw(msg);
+  }
+}
+
+} // namespace
+
+
 ELM_ATSDriver*
-createELM_ATSDriver(MPI_Fint *f_comm, const char *infile, const char *logfile, int npfts) {
+createELM_ATSDriver(MPI_Fint *f_comm, const char *infile, const char *logfile,
+                    int verbosity, int n_debug_columns, const int *debug_columns,
+                    int npfts) {
   // -- create communicator & get process rank
   //auto comm = getDefaultComm();
   auto c_comm = MPI_Comm_f2c(*f_comm);
@@ -51,18 +186,39 @@ createELM_ATSDriver(MPI_Fint *f_comm, const char *infile, const char *logfile, i
       std::cerr << "ERROR: input file \"" << input_filename << "\" does not exist." << std::endl;
   }
 
-  VerboseObject::global_default_level = Teuchos::VERB_LOW;
-
   // Open the ATS logfile once and install it as the Teuchos default ostream so
   // that all VerboseObjects share one file descriptor and writes are ordered.
+  //
+  // Most output is on rank 0, but VOs may "write on rank" another rank (e.g.
+  // debug cells owned by other ranks), so all ranks open the file.  Rank 0
+  // truncates it, then all ranks open in append mode, writing only whole lines
+  // (see LineAppendBuf), so that lines from different ranks are appended
+  // rather than overwriting or splicing into each other.
   if (!logfile_filename.empty()) {
-    auto fos = Teuchos::fancyOStream(Teuchos::rcp(new std::ofstream(logfile_filename)));
+    if (rank == 0) {
+      std::ofstream truncate(logfile_filename, std::ios::out | std::ios::trunc);
+    }
+    comm->Barrier();
+    auto fos = Teuchos::fancyOStream(Teuchos::rcp(new LineAppendStream(logfile_filename)));
     fos->setOutputToRootOnly(VerboseObject::global_writing_rank);
     Teuchos::VerboseObjectBase::setDefaultOStream(fos);
   }
 
   // -- parse input file
   Teuchos::RCP<Teuchos::ParameterList> plist = Teuchos::getParametersFromXmlFile(input_filename);
+
+  // -- set the global default verbosity from ELM's ats_verbosity: 0 is
+  //    "low", 1 is "medium", and 2 or greater is "high"
+  if (verbosity >= 2) {
+    VerboseObject::global_default_level = Teuchos::VERB_HIGH;
+  } else if (verbosity == 1) {
+    VerboseObject::global_default_level = Teuchos::VERB_MEDIUM;
+  } else {
+    VerboseObject::global_default_level = Teuchos::VERB_LOW;
+  }
+
+  // -- add ELM's debug columns to the surface flow debug cells
+  if (n_debug_columns > 0) addSurfaceDebugCells(*plist, n_debug_columns, debug_columns);
 
   auto wallclock_timer = Teuchos::TimeMonitor::getNewCounter("wallclock duration");
   return new ELM_ATSDriver(plist, wallclock_timer, teuchos_comm, comm, npfts);
@@ -80,78 +236,33 @@ ELM_ATSDriver::ELM_ATSDriver(const Teuchos::RCP<Teuchos::ParameterList>& plist,
     ncells_per_col_(-1),
     elm_plist_(Teuchos::sublist(Teuchos::sublist(plist, "cycle driver"), "ELM driver")),
     elm_cycle_(0)
-{
-
-  if (plist_->isSublist("visualization")) {
-    auto vis_list = Teuchos::sublist(plist_, "visualization");
-    for (auto& entry : *vis_list) {
-      std::string domain_name = entry.first;
-      if (S_->HasMesh(domain_name)) {
-        auto mesh_p = S_->GetMesh(domain_name);
-        auto sublist_p = Teuchos::sublist(vis_list, domain_name);
-        if (!sublist_p->isParameter("file name base")) {
-          if (domain_name.empty() || domain_name == "domain") {
-            sublist_p->set<std::string>("file name base", std::string("ats_vis"));
-          } else {
-            sublist_p->set<std::string>("file name base", std::string("ats_vis_") + domain_name);
-          }
-        }
-        if (S_->HasMesh(domain_name + "_3d") && sublist_p->get<bool>("visualize on 3D mesh", true))
-          mesh_p = S_->GetMesh(domain_name + "_3d");
-        auto vis = Teuchos::rcp(new Amanzi::Visualization(*sublist_p));
-        vis->set_name(domain_name);
-        vis->set_mesh(mesh_p);
-        vis->CreateFiles(false);
-        visualization_.push_back(vis);
-      }
-    }
-  }
-}
-
-
-bool
-ELM_ATSDriver::visualize_(bool force)
-{
-  bool dump = force;
-  double time = S_->get_time();
-  int cycle = elm_cycle_;
-
-  if (!dump) {
-    for (const auto& vis : visualization_) dump |= vis->DumpRequested(cycle, time);
-  }
-  if (dump) pk_->CalculateDiagnostics(Tags::NEXT);
-  for (const auto& vis : visualization_) {
-    if (force || vis->DumpRequested(cycle, time)) WriteVis(*vis, *S_);
-  }
-  return dump;
-}
-
+{}
 
 
 Key
-ELM_ATSDriver::setupIntegratedFlux_(const Key& flux_key, ELM::VarID varid)
+ELM_ATSDriver::setupIntegralAverageFlux_(const Key& flux_key, ELM::VarID varid)
 {
-  Key integrated_key = flux_key + "_step_integrated";
+  Key avg_key = flux_key + "_step_integral_average";
 
   // inject EvaluatorTimeAccumulated into state/evaluators
-  auto& ep = S_->GetEvaluatorList(integrated_key);
+  auto& ep = S_->GetEvaluatorList(avg_key);
   ep.set("evaluator type", "time accumulated");
   ep.set("tag", Amanzi::Tags::NEXT.get());
   ep.set("accumulated key", flux_key);
   ep.set("accumulated tag", Amanzi::Tags::NEXT.get());
-  ep.set("accumulation type", "integral");
+  ep.set("accumulation type", "integral average");
 
   // append to "time accumulators" in cycle driver plist
   auto& cd_list = plist_->sublist("cycle driver");
   auto acc_list = cd_list.get<Teuchos::Array<std::string>>(
     "time accumulators", Teuchos::Array<std::string>());
-  acc_list.push_back(integrated_key + "@");
+  acc_list.push_back(avg_key + "@");
   cd_list.set("time accumulators", acc_list);
 
-  // update key_map_ to point at the integrated quantity
-  key_map_[varid] = { integrated_key, Amanzi::Tags::NEXT };
+  // update key_map_ to point at the integral-averaged quantity
+  key_map_[varid] = { avg_key, Amanzi::Tags::NEXT };
 
-  return integrated_key;
+  return avg_key;
 }
 
 
@@ -208,17 +319,19 @@ ELM_ATSDriver::parseParameterList()
   lon_key_ = Keys::readKey(*elm_plist_, domain_surf_, "longitude", "longitude");
 
   // actual water fluxes — each is wrapped in an EvaluatorTimeAccumulated so
-  // that the value returned to ELM is integrated over the outer timestep
-  evap_key_ = setupIntegratedFlux_(
+  // that the value returned to ELM is the integral average of the flux over
+  // the outer timestep, which conserves water.  These keys must therefore be
+  // instantaneous rates.
+  evap_key_ = setupIntegralAverageFlux_(
     Keys::readKey(*elm_plist_, domain_surf_, "evaporation", "evaporation"),
     ELM::VarID::EVAPORATION);
-  col_trans_key_ = setupIntegratedFlux_(
+  col_trans_key_ = setupIntegralAverageFlux_(
     Keys::readKey(*elm_plist_, domain_surf_, "surface transpiration", "transpiration"),
     ELM::VarID::TRANSPIRATION);
-  col_baseflow_key_ = setupIntegratedFlux_(
+  col_baseflow_key_ = setupIntegralAverageFlux_(
     Keys::readKey(*elm_plist_, domain_surf_, "baseflow generation", "baseflow_mps"),
     ELM::VarID::BASEFLOW);
-  col_runoff_key_ = setupIntegratedFlux_(
+  col_runoff_key_ = setupIntegralAverageFlux_(
     Keys::readKey(*elm_plist_, domain_surf_, "runoff generation", "runoff_generation_mps"),
     ELM::VarID::RUNOFF);
 
@@ -250,9 +363,20 @@ ELM_ATSDriver::parseParameterList()
 
   // construct TimeAdvancer here so time_advancer_->setup() is called in Driver::setup()
   // before State::Setup() allocates memory.
-  // ELM controls checkpointing, so no checkpoint sublist.
+  //
+  // Build a combined plist the same way ATSDriver::createTimeAdvancer_() does,
+  // except that ELM controls checkpointing, so no checkpoint sublist is copied
+  // in.
+  auto ta_plist = Teuchos::rcp(new Teuchos::ParameterList(plist_->sublist("cycle driver")));
+  if (plist_->isSublist("observations"))
+    ta_plist->sublist("observations") = plist_->sublist("observations");
+  if (plist_->isSublist("visualization"))
+    ta_plist->sublist("visualization") = plist_->sublist("visualization");
+  if (plist_->isSublist("visualization failed"))
+    ta_plist->sublist("visualization failed") = plist_->sublist("visualization failed");
+
   time_advancer_ = Teuchos::rcp(new ATS::TimeAdvancer(
-            Teuchos::sublist(plist_, "cycle driver"),
+            ta_plist,
             S_, pk_, tsm_,
             Amanzi::Tags::CURRENT, Amanzi::Tags::NEXT,
             vo_, wallclock_timer_));
@@ -444,7 +568,7 @@ void ELM_ATSDriver::initialize()
 
 
 
-void ELM_ATSDriver::advance(double dt, bool force_chkp, bool force_vis)
+void ELM_ATSDriver::advance(double dt)
 {
   Teuchos::OSTab tab = vo_->getOSTab();
   {
@@ -466,6 +590,12 @@ void ELM_ATSDriver::advance(double dt, bool force_chkp, bool force_vis)
         << "================================================================================"
         << std::endl;
     }
+
+    // make sure everything ELM just handed us is valid before using it
+    //
+    // probably should turn this off for production, or put behind a DEBUG
+    // compiler directive
+    checkELMData_();
 
     // convert ELM water content units [m^3 water per m^3 volume] to ATS units [mol] before solving.
     //
@@ -513,9 +643,6 @@ void ELM_ATSDriver::advance(double dt, bool force_chkp, bool force_vis)
       Exceptions::amanzi_throw(msg);
     }
 
-    // potentially visualize
-    visualize_();
-
     // convert ATS water content units [mol] to ELM units [m^3 water per m^3 volume] before returning control to ELM
     {
       auto& wc = *S_->GetW<CompositeVector>(wc_key_, Tags::NEXT,
@@ -536,6 +663,86 @@ void ELM_ATSDriver::advance(double dt, bool force_chkp, bool force_vis)
 }
 
 
+// Checks the data set by ELM (through getFieldPtrW) for NaNs, infs, and
+// out-of-range values.  Must be called before water contents are converted
+// from ELM units to ATS units.  Every rank throws if any rank finds a bad
+// value, so that the failure is collective.
+void ELM_ATSDriver::checkELMData_()
+{
+  const double inf = std::numeric_limits<double>::infinity();
+  std::stringstream errs;
+  int nbad = 0;
+
+  // parameters [-]
+  nbad += checkField_(base_poro_key_, Tags::NEXT, false, 0., 1., errs);
+
+  // potential fluxes -- sign is not constrained (e.g. condensation, dew)
+  nbad += checkField_(gross_water_source_key_, Tags::NEXT, true, -inf, inf, errs);
+  nbad += checkField_(pot_evap_key_, Tags::NEXT, true, -inf, inf, errs);
+  nbad += checkField_(pot_trans_key_, Tags::NEXT, true, -inf, inf, errs);
+
+  // old water contents, still in ELM units: ponded depth [m] and volumetric
+  // water content [m^3 water / m^3 volume]
+  nbad += checkField_(surf_wc_key_, Tags::CURRENT, true, 0., inf, errs);
+  nbad += checkField_(wc_key_, Tags::CURRENT, false, 0., 1., errs);
+
+  int nbad_global = 0;
+  comm_->SumAll(&nbad, &nbad_global, 1);
+  if (nbad_global > 0) {
+    if (nbad > 0) {
+      std::cerr << "ELM_ATSDriver: invalid data from ELM at ELM cycle " << elm_cycle_
+                << " on rank " << comm_->MyPID() << ":" << std::endl
+                << errs.str();
+    }
+    Errors::Message msg;
+    msg << "ELM_ATSDriver: " << nbad_global << " invalid values passed from ELM at ELM cycle "
+        << elm_cycle_ << " (see stderr for details).";
+    Exceptions::amanzi_throw(msg);
+  }
+}
+
+
+// Checks one field for non-finite values and values outside of [lower, upper].
+// Writes a line for each of (up to) the first 10 bad values to os, and returns
+// the number of bad values.
+int ELM_ATSDriver::checkField_(const Key& key, const Tag& tag, bool on_surface,
+                               double lower, double upper, std::ostream& os)
+{
+  const auto& vec = *S_->Get<CompositeVector>(key, tag).ViewComponent("cell", false);
+  const auto& mesh = on_surface ? *mesh_surf_ : *mesh_subsurf_;
+
+  int nbad = 0;
+  for (int c = 0; c != vec.MyLength(); ++c) {
+    double val = vec[0][c];
+    if (!std::isfinite(val) || val < lower || val > upper) {
+      if (nbad < 10) {
+        // cell indexing matches ELM's, which is column-major in subsurface cells
+        int col = on_surface ? c : c / ncells_per_col_;
+        os << "  " << key << "@" << tag.get() << " = " << val << " (valid range [" << lower
+           << ", " << upper << "]) in column " << col << " (ELM local index " << col + 1 << ")";
+        if (!on_surface) os << ", level " << c % ncells_per_col_ + 1;
+        os << ", cell GID " << mesh.getEntityGID(AmanziMesh::Entity_kind::CELL, c) << std::endl;
+      }
+      ++nbad;
+    }
+  }
+  if (nbad > 10) os << "  ... and " << nbad - 10 << " more bad values in " << key << std::endl;
+  return nbad;
+}
+
+
+void ELM_ATSDriver::visualize()
+{
+  time_advancer_->visualize(true);
+}
+
+
+void ELM_ATSDriver::checkpoint()
+{
+  time_advancer_->checkpoint(true);
+}
+
+
 // simulates external timeloop with dt coming from calling model
 void ELM_ATSDriver::advanceTest()
 {
@@ -543,7 +750,7 @@ void ELM_ATSDriver::advanceTest()
     // use dt from ATS for testing
     double dt = pk_->get_dt();
     // call main method
-    advance(dt, false, false);
+    advance(dt);
   }
 }
 
