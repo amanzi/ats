@@ -26,7 +26,7 @@ MPCFlowTransport::parseParameterList()
       surf_lwc_key = Keys::readKey(*getSubPKPlist_(1), domain, "water content", "water_content");
     } else {
       subsurface_ = true;
-      sub_lwc_key = Keys::readKey(*getSubPKPlist_(1), domain, "water content", "water_content");
+      sub_lwc_key = Keys::readKey(*getSubPKPlist_(1), domain, "liquid water content", "water_content");
     }
   } else {
     // no domain name means it is an MPC, likely coupled water, but maybe permafrost
@@ -76,13 +76,13 @@ MPCFlowTransport::parseParameterList()
         flux_list.set<std::string>("target", Keys::getKey("water_flux", flow_next_tag, true));
       }
 
-      // velocity for dispersivity
-      Teuchos::ParameterList& velo_list =
-        S_->GetEvaluatorList(Keys::getKey("darcy_velocity", transport_next_tag));
-      if (!velo_list.isParameter("evaluator type")) {
-        velo_list.set<std::string>("evaluator type", "alias");
-        velo_list.set<std::string>("target", Keys::getKey("darcy_velocity", flow_next_tag, true));
-      }
+       // velocity for dispersivity
+       Teuchos::ParameterList& velo_list =
+         S_->GetEvaluatorList(Keys::getKey("darcy_velocity", transport_next_tag));
+       if (!velo_list.isParameter("evaluator type")) {
+         velo_list.set<std::string>("evaluator type", "alias");
+         velo_list.set<std::string>("target", Keys::getKey("darcy_velocity", flow_next_tag, true));
+       }
 
       // now set the liquid water content as an interpolated field at next
       // note that flow_current copy is kept by flow PK, and transport_current copy is kept by transport PK
@@ -155,13 +155,13 @@ MPCFlowTransport::parseParameterList()
                                    Keys::getKey("surface-water_flux", flow_next_tag, true));
       }
 
-      // velocity for evaluators
-      Teuchos::ParameterList& velo_list =
-        S_->GetEvaluatorList(Keys::getKey("surface-velocity", transport_next_tag));
-      if (!velo_list.isParameter("evaluator type")) {
-        velo_list.set<std::string>("evaluator type", "alias");
-        velo_list.set<std::string>("target", Keys::getKey("surface-velocity", flow_next_tag, true));
-      }
+       // velocity for evaluators
+       Teuchos::ParameterList& velo_list =
+         S_->GetEvaluatorList(Keys::getKey("surface-velocity", transport_next_tag));
+       if (!velo_list.isParameter("evaluator type")) {
+         velo_list.set<std::string>("evaluator type", "alias");
+         velo_list.set<std::string>("target", Keys::getKey("surface-velocity", flow_next_tag, true));
+       }
 
       // set the liquid water content as an interpolated field
       // -- flow's current is a kept by flow
@@ -196,6 +196,33 @@ MPCFlowTransport::parseParameterList()
           pd_list_current.set<std::string>("current tag", flow_current_tag.get());
           pd_list_current.set<std::string>("next tag", flow_next_tag.get());
         }
+      }
+    }
+  }
+
+  if (sub_pks_.size() == 3) {
+    // Pass in keys coupling flow to the gas-diffusion split
+    Key gas_sub_lwc_key = Keys::readKey(*getSubPKPlist_(2), "subsurface", "liquid water content", "water_content");
+    auto [gas_transport_current_tag, gas_transport_next_tag] = tags_[2];
+    if (gas_transport_next_tag != flow_next_tag) {
+      // now set the liquid water content as an interpolated field at next note
+      // that flow_current copy is kept by flow PK, and transport_current copy
+      // is kept by transport PK
+      Teuchos::ParameterList& lwc_list_next =
+        S_->GetEvaluatorList(Keys::getKey(gas_sub_lwc_key, gas_transport_next_tag));
+      if (!lwc_list_next.isParameter("evaluator type")) {
+        lwc_list_next.set<std::string>("evaluator type", "temporal interpolation");
+        lwc_list_next.set<std::string>("current tag", flow_current_tag.get());
+        lwc_list_next.set<std::string>("next tag", flow_next_tag.get());
+      }
+      // set the saturation_gas as an interpolated field at next between flow_current
+      // which copy is kept by mpc and flow_next kept by flow pk.
+      Teuchos::ParameterList& sat_gas_list_next =
+        S_->GetEvaluatorList(Keys::getKey("saturation_gas", gas_transport_next_tag));
+      if (!sat_gas_list_next.isParameter("evaluator type")) {
+        sat_gas_list_next.set<std::string>("evaluator type", "temporal interpolation");
+        sat_gas_list_next.set<std::string>("current tag", flow_current_tag.get());
+        sat_gas_list_next.set<std::string>("next tag", flow_next_tag.get());
       }
     }
   }
@@ -258,6 +285,19 @@ MPCFlowTransport::parseParameterList()
       requireEvaluatorAtCurrent("surface-porosity", transport_current_tag, *S_);
     }
   }
+
+  if (sub_pks_.size() == 3) {
+    Key gas_sub_lwc_key = Keys::readKey(*getSubPKPlist_(2), "subsurface", "liquid water content", "water_content");
+    auto [gas_transport_current_tag, gas_transport_next_tag] = tags_[2];
+
+    requireEvaluatorAtNext("saturation_gas", flow_next_tag, *S_);
+    if (gas_transport_next_tag != flow_next_tag) {
+      requireEvaluatorAtCurrent("saturation_gas", flow_current_tag, *S_, name_);
+    }
+
+    requireEvaluatorAtNext(gas_sub_lwc_key, flow_next_tag, *S_);
+    requireEvaluatorAtNext(gas_sub_lwc_key, gas_transport_next_tag, *S_);
+  }
 }
 
 
@@ -282,6 +322,13 @@ MPCFlowTransport::CommitStep(double t_old, double t_new, const Tag& tag)
 
   if (surface_ && chemistry_ && transport_next_tag != flow_next_tag) {
     assign("surface-mass_density_liquid", flow_current_tag, flow_next_tag, *S_);
+  }
+
+  if (sub_pks_.size() == 3) {
+    auto [gas_transport_current_tag, gas_transport_next_tag] = tags_[2];
+    if (gas_transport_next_tag != flow_next_tag) {
+      assign("saturation_gas", flow_current_tag, flow_next_tag, *S_);
+    }
   }
 }
 
