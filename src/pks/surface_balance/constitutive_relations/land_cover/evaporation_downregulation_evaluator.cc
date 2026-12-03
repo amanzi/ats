@@ -12,6 +12,7 @@
 */
 
 
+#include "errors.hh"
 #include "evaporation_downregulation_evaluator.hh"
 
 namespace Amanzi {
@@ -32,6 +33,15 @@ EvaporationDownregulationEvaluator::EvaporationDownregulationEvaluator(
   dependencies_.insert(KeyTag{ pot_evap_key_, tag });
   rsoil_key_ = Keys::readKey(plist_, domain_surf_, "soil resistance", "soil_resistance");
   dependencies_.insert(KeyTag{ rsoil_key_, tag });
+
+  // assuming aerodynamic resistance as a non-zero constant value
+  rair_ = plist_.get<double>("air resistance [s m^-1]", 1.);
+  if (rair_ <= 0.) {
+    Errors::Message msg;
+    msg << "The \"air resistance [s m^-1]\" value for evaporation downregulation "
+        << "must be positive.";
+    Exceptions::amanzi_throw(msg);
+  }
 }
 
 // Virtual copy constructor
@@ -54,7 +64,7 @@ EvaporationDownregulationEvaluator::Evaluate_(const State& S,
   Epetra_MultiVector& surf_evap = *result[0]->ViewComponent("cell", false);
 
   for (int sc = 0; sc != surf_evap.MyLength(); ++sc) {
-    surf_evap[0][sc] = pot_evap[0][sc] / (1. + rsoil[0][sc]);
+    surf_evap[0][sc] = pot_evap[0][sc] / (1. + rsoil[0][sc] / rair_);
   }
 }
 
@@ -75,7 +85,7 @@ EvaporationDownregulationEvaluator::EvaluatePartialDerivative_(
     Epetra_MultiVector& surf_evap = *result[0]->ViewComponent("cell", false);
 
     for (int sc = 0; sc != surf_evap.MyLength(); ++sc) {
-      surf_evap[0][sc] = 1. / (1. + rsoil[0][sc]);
+      surf_evap[0][sc] = 1. / (1. + rsoil[0][sc] / rair_);
     }
   } else if (wrt_key == rsoil_key_) {
     const Epetra_MultiVector& rsoil =
@@ -85,7 +95,7 @@ EvaporationDownregulationEvaluator::EvaluatePartialDerivative_(
     Epetra_MultiVector& surf_evap = *result[0]->ViewComponent("cell", false);
 
     for (int sc = 0; sc != surf_evap.MyLength(); ++sc) {
-      surf_evap[0][sc] = -pot_evap[0][sc] * std::pow(1. + rsoil[0][sc], -2);
+      surf_evap[0][sc] = -pot_evap[0][sc] * rair_ / std::pow(rair_ + rsoil[0][sc], 2);
     }
   } else {
     AMANZI_ASSERT(0);

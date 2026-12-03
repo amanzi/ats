@@ -62,32 +62,31 @@ namespace PriestleyTaylor {
 
 //
 // PRMS-IV eqn 1-59, calculates ground heat flux density in units of
-// [MJ m^-2 d^-1] given a daily-averaged ground and air temperature
-// (in C or K).  We convert to W/m^2
+// [W m^-2] given a daily-averaged ground and air temperature
+// (in C or K).
 //
 double groundHeatFlux(double temp_ground, double temp_air);
 
 //
 // PRMS-IV eqn 1-58, calculates the slope of vapor pressure as a function of
-// daily averaged air temperature [K], in [KPa C^-1]
+// daily averaged air temperature [K], in [Pa C^-1]
 //
 double vaporPressureSlope(double temp_air);
 
 //
-// PRMS-IV eqn 1-57, calculates the psychrometric constant in [KPa C^-1] as a
-// function of an elevation (lapse rate fixed) and a latent heat of
-// vaporization in [cal gm^-1].
+// FAO-56 eqs.7-8 (as in PRMS6), calculates the psychrometric constant in [Pa C^-1] as a
+// function of an elevation (m) and a latent heat of vaporization in [J kg^-1].
 //
 double psychrometricConstant(double lh_vap, double evel);
 
 //
-// PRMS-IV eqn 1-51, calculates the latent heat of vaporization [cal g^-1] as a
+// PRMS-IV eqn 1-51, calculates the latent heat of vaporization [J kg^-1] as a
 // function of the daily averaged air temperature [K] for liquid water
 //
 double latentHeatVaporization_water(double temp_air);
 
 //
-// PRMS-IV eqn 1-51, calculates the latent heat of vaporization [cal g^-1] as a
+// PRMS-IV eqn 1-51, calculates the latent heat of vaporization [J kg^-1] as a
 // function of the daily averaged air temperature [K] for snow -- note this is
 // currently the same as the water value, but should get modified for snow!
 //
