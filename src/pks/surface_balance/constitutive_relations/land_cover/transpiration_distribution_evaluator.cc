@@ -119,15 +119,15 @@ TranspirationDistributionEvaluator::Evaluate_(const State& S,
         double f_wp_total = 0.;
         double var_dz = 0.;
         for (auto c : subsurf_mesh.columns.getCells(sc)) {
-          column_total += f_wp[0][c] * f_root[0][c] * cv[0][c];
           result_v[0][c] = f_wp[0][c] * f_root[0][c];
+          column_total += result_v[0][c];
           if (f_wp[0][c] * f_root[0][c] > 0) var_dz += cv[0][c];
         }
 
         if (column_total > 0.) {
           double coef = potential_trans[0][sc] * surf_cv[0][sc] / column_total;
           if (limiter_.get()) {
-            auto column_total_vector = std::vector<double>(1, column_total / surf_cv[0][sc]);
+            auto column_total_vector = std::vector<double>(1, column_total);
             double limiting_factor = (*limiter_)(column_total_vector);
             AMANZI_ASSERT(limiting_factor >= 0.);
             AMANZI_ASSERT(limiting_factor <= 1.);
@@ -135,7 +135,7 @@ TranspirationDistributionEvaluator::Evaluate_(const State& S,
           }
 
           for (auto c : subsurf_mesh.columns.getCells(sc)) {
-            result_v[0][c] *= coef;
+            result_v[0][c] *= coef / cv[0][c];
             if (limiter_local_) {
               result_v[0][c] *= f_wp[0][c];
             }
