@@ -161,6 +161,9 @@ Transport_ATS::parseParameterList()
   int d = mesh_->getManifoldDimension();
   std::string wtol_name = std::string("water tolerance [mol H2O m^-") + std::to_string(d) + "]";
   water_tolerance_ = plist_->get<double>(wtol_name, 1.e-6);
+  // -- by default, clip only without chemistry: with chemistry, components are
+  //    total concentrations, which may be negative.  Can be overridden by component.
+  clip_negative_ = readClipNegativeByComponent(chem_engine_ == Teuchos::null);
 
   // global transport parameters
   cfl_ = plist_->get<double>("cfl", 1.0);
@@ -200,6 +203,35 @@ Transport_ATS::readParameterMapByComponent(Teuchos::ParameterList& plist, double
     map[component_names_[i]] = plist.get<double>(component_names_[i], default_val);
   }
   return map;
+}
+
+
+/* ******************************************************************
+* Reads whether to clip negative mass, by component: a PK-wide default,
+* optionally overridden by component name.
+****************************************************************** */
+std::vector<bool>
+Transport_ATS::readClipNegativeByComponent(bool default_val)
+{
+  default_val = plist_->get<bool>("clip negative concentrations", default_val);
+  std::vector<bool> clip(num_components_, default_val);
+
+  if (plist_->isSublist("clip negative concentrations by component")) {
+    auto& clip_list = plist_->sublist("clip negative concentrations by component");
+    for (auto entry = clip_list.begin(); entry != clip_list.end(); ++entry) {
+      const std::string& name = clip_list.name(entry);
+      auto it = std::find(component_names_.begin(), component_names_.end(), name);
+      if (it == component_names_.end()) {
+        // catch typos, which would otherwise silently leave the default in place
+        Errors::Message msg;
+        msg << "Transport_ATS: \"clip negative concentrations by component\" lists \"" << name
+            << "\", which is not a transported component.";
+        Exceptions::amanzi_throw(msg);
+      }
+      clip[it - component_names_.begin()] = clip_list.get<bool>(name);
+    }
+  }
+  return clip;
 }
 
 
