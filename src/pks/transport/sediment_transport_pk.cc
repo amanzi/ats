@@ -106,6 +106,7 @@ SedimentTransport_PK::parseParameterList()
   int d = mesh_->getManifoldDimension();
   std::string wtol_name = std::string("water tolerance [mol H2O m^-") + std::to_string(d) + "]";
   water_tolerance_ = plist_->get<double>(wtol_name, 1.e-6);
+  clip_negative_ = readClipNegativeByComponent(true);
 
   // global transport parameters
   cfl_ = plist_->get<double>("cfl", 1.0);
