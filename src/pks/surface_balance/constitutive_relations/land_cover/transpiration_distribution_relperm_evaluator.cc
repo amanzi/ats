@@ -94,6 +94,35 @@ SoilPlantFluxFunctor::computeSoilPlantFluxes(double plant_pc, Epetra_MultiVector
 }
 
 
+double
+SoilPlantFluxFunctor::computeSoilPlantFluxDerivative(double root_pc,
+                                                     AmanziMesh::Entity_ID c,
+                                                     bool wrt_pc) const
+{
+  if (root_pc > soil_pc[0][c]) {
+    return wrt_pc ? -K * f_root[0][c] * soil_kr[0][c] :
+                    -K * f_root[0][c] * (soil_pc[0][c] - root_pc);
+  } else {
+    return wrt_pc ? -K * f_root[0][c] * krp * nliq[0][c] / visc[0][c] : 0.;
+  }
+}
+
+
+void
+SoilPlantFluxFunctor::computeSoilPlantFluxDerivatives(double plant_pc,
+                                                      bool wrt_pc,
+                                                      Epetra_MultiVector& dtrans) const
+{
+  double root_pc = plant_pc;
+  for (auto c : cells_of_col) {
+    double Mg_dz_on_2 = rho[0][c] * g * cv[0][c] / (sa[0][sc] * 2);
+    root_pc += Mg_dz_on_2;
+    dtrans[0][c] = computeSoilPlantFluxDerivative(root_pc, c, wrt_pc) * sa[0][sc] / cv[0][c];
+    root_pc += Mg_dz_on_2;
+  }
+}
+
+
 // Constructor from ParameterList
 TranspirationDistributionRelPermEvaluator::TranspirationDistributionRelPermEvaluator(
   Teuchos::ParameterList& plist)
@@ -303,9 +332,83 @@ TranspirationDistributionRelPermEvaluator::EvaluatePartialDerivative_(
   const Tag& wrt_tag,
   const std::vector<CompositeVector*>& result)
 {
-  // this would be a nontrivial calculation, as it is technically nonlocal due
-  // to rescaling issues?
-  result[0]->PutScalar(0.);
+  for (auto r : result) r->PutScalar(0.);
+  if (wrt_key != soil_pc_key_ && wrt_key != soil_kr_key_) return;
+  bool wrt_pc = (wrt_key == soil_pc_key_);
+
+  Tag tag = my_keys_.front().second;
+
+  // on the subsurface
+  const Epetra_MultiVector& soil_pc =
+    *S.Get<CompositeVector>(soil_pc_key_, tag).ViewComponent("cell", false);
+  const Epetra_MultiVector& soil_kr =
+    *S.Get<CompositeVector>(soil_kr_key_, tag).ViewComponent("cell", false);
+  const Epetra_MultiVector& f_root =
+    *S.Get<CompositeVector>(f_root_key_, tag).ViewComponent("cell", false);
+  const Epetra_MultiVector& rho =
+    *S.Get<CompositeVector>(rho_key_, tag).ViewComponent("cell", false);
+  const Epetra_MultiVector& nliq =
+    *S.Get<CompositeVector>(nliq_key_, tag).ViewComponent("cell", false);
+  const Epetra_MultiVector& visc =
+    *S.Get<CompositeVector>(visc_key_, tag).ViewComponent("cell", false);
+  const Epetra_MultiVector& cv = *S.Get<CompositeVector>(cv_key_, tag).ViewComponent("cell", false);
+  const Epetra_MultiVector& sa = *S.Get<CompositeVector>(sa_key_, tag).ViewComponent("cell", false);
+
+  const auto& gravity = S.Get<AmanziGeometry::Point>("gravity", Tags::DEFAULT);
+  double g = gravity[gravity.dim() - 1];
+
+  double perm_scale = S.Get<double>("permeability_rescaling", Tags::DEFAULT);
+
+  // on the surface
+  const Epetra_MultiVector& potential_trans =
+    *S.Get<CompositeVector>(potential_trans_key_, tag).ViewComponent("cell", false);
+  const Epetra_MultiVector& plant_pc =
+    *S.Get<CompositeVector>(my_keys_[1].first, tag).ViewComponent("cell", false);
+
+  Epetra_MultiVector& dtrans = *result[0]->ViewComponent("cell", false);
+
+  auto& subsurf_mesh = *S.GetMesh(domain_sub_);
+  auto& surf_mesh = *S.GetMesh(domain_surf_);
+
+  for (const auto& region_lc : land_cover_) {
+    auto lc_ids = surf_mesh.getSetEntities(
+      region_lc.first, AmanziMesh::Entity_kind::CELL, AmanziMesh::Parallel_kind::OWNED);
+
+    for (int sc : lc_ids) {
+      if (potential_trans[0][sc] > 0. || krp_ > 0.) {
+        SoilPlantFluxFunctor func(sc,
+                                  subsurf_mesh.columns.getCells(sc),
+                                  region_lc.second,
+                                  soil_pc,
+                                  soil_kr,
+                                  f_root,
+                                  potential_trans,
+                                  rho,
+                                  nliq,
+                                  visc,
+                                  cv,
+                                  sa,
+                                  K_ * perm_scale,
+                                  krp_ / perm_scale,
+                                  g);
+        func.computeSoilPlantFluxDerivatives(plant_pc[0][sc], wrt_pc, dtrans);
+      }
+    }
+  }
+}
+
+
+bool
+TranspirationDistributionRelPermEvaluator::IsDifferentiableWRT(const State& S,
+                                                               const Key& wrt_key,
+                                                               const Tag& wrt_tag) const
+{
+  Tag tag = my_keys_.front().second;
+  for (const auto& dep : { soil_pc_key_, soil_kr_key_ }) {
+    if (dep == wrt_key && tag == wrt_tag) return true;
+    if (S.GetEvaluator(dep, tag).IsDifferentiableWRT(S, wrt_key, wrt_tag)) return true;
+  }
+  return false;
 }
 
 

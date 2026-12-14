@@ -91,6 +91,13 @@ the maximal flow rate, e.g. no regulation by the plant is assumed.
    Note this also uses `"maximum xylem capillary pressure [Pa]`"from the land
    cover parameters.
 
+Derivatives are cell-local: :math:`\partial Q_i / \partial \Psi_i` and
+:math:`\partial Q_i / \partial k_{r,i}` are computed holding :math:`\Psi_p`
+fixed.  This is exact when the plant is water-limited (:math:`\Psi_p =
+\Psi_{max}`).  Otherwise :math:`\Psi_p` depends on every cell in the column
+through the constraint :math:`Q_T = Q_{pot T}`, and that nonlocal contribution
+is neglected.
+
 */
 
 #pragma once
@@ -128,6 +135,12 @@ struct SoilPlantFluxFunctor {
   double computeSoilPlantFlux(double root_pc, AmanziMesh::Entity_ID c) const;
   double computeSoilPlantFluxes(double root_pc, Epetra_MultiVector* trans = nullptr) const;
 
+  // partial derivatives of each cell's flux with respect to that cell's
+  // capillary pressure (wrt_pc = true) or relative permeability (wrt_pc =
+  // false), holding the plant capillary pressure fixed
+  double computeSoilPlantFluxDerivative(double root_pc, AmanziMesh::Entity_ID c, bool wrt_pc) const;
+  void computeSoilPlantFluxDerivatives(double plant_pc, bool wrt_pc, Epetra_MultiVector& dtrans) const;
+
   const LandCover& lc;
   const Epetra_MultiVector& soil_pc;
   const Epetra_MultiVector& soil_kr;
@@ -152,15 +165,11 @@ class TranspirationDistributionRelPermEvaluator : public EvaluatorSecondaryMonot
     const TranspirationDistributionRelPermEvaluator& other) = default;
   virtual Teuchos::RCP<Evaluator> Clone() const override;
 
+  // Derivatives are taken only through soil capillary pressure and soil
+  // relative permeability.
   virtual bool IsDifferentiableWRT(const State& S,
                                    const Key& wrt_key,
-                                   const Tag& wrt_tag) const override
-  {
-    // calculate of derivatives of this is a tricky thing to do, with
-    // non-cell-local terms due to rescaling.  Just turn off derivatives
-    // instead.
-    return false;
-  }
+                                   const Tag& wrt_tag) const override;
 
  protected:
   // Required methods from EvaluatorSecondaryMonotypeCV
