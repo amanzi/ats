@@ -92,7 +92,7 @@ AdvectionDiffusion::ApplyPreconditioner(Teuchos::RCP<const TreeVector> u,
 void
 AdvectionDiffusion::UpdatePreconditioner(double t, Teuchos::RCP<const TreeVector> up, double h)
 {
-  AMANZI_ASSERT(std::abs(S_next_->time() - t) <= 1.e-4 * t);
+  AMANZI_ASSERT(std::abs(S_next_->time() - t) <= 1.e-4 * std::abs(t));
   PK_PhysicalBDF_Default::Solution_to_State(*up, S_next_);
 
   // update boundary conditions
