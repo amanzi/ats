@@ -28,8 +28,15 @@ namespace Operators {
 UpwindTotalFlux::UpwindTotalFlux(const std::string& pkname,
                                  const Tag& tag,
                                  const std::string& flux,
-                                 double flux_eps)
-  : pkname_(pkname), tag_(tag), flux_(flux), flux_eps_(flux_eps) {};
+                                 double flux_eps,
+                                 Smoothing smoothing,
+                                 const std::string& ordering_key)
+  : pkname_(pkname),
+    tag_(tag),
+    flux_(flux),
+    flux_eps_(flux_eps),
+    smoothing_(smoothing),
+    ordering_key_(ordering_key) {};
 
 
 void
@@ -39,7 +46,9 @@ UpwindTotalFlux::Update(const CompositeVector& cells,
                         const Teuchos::Ptr<Debugger>& db) const
 {
   Teuchos::RCP<const CompositeVector> flux = S.GetPtr<CompositeVector>(flux_, tag_);
-  CalculateCoefficientsOnFaces(cells, "cell", *flux, faces, "face", db);
+  const CompositeVector* ordering =
+    ordering_key_.empty() ? nullptr : &S.Get<CompositeVector>(ordering_key_, tag_);
+  CalculateCoefficientsOnFaces(cells, "cell", *flux, faces, "face", db, ordering);
 };
 
 void
@@ -51,7 +60,10 @@ UpwindTotalFlux::Update(const CompositeVector& cells,
                         const Teuchos::Ptr<Debugger>& db) const
 {
   Teuchos::RCP<const CompositeVector> flux = S.GetPtr<CompositeVector>(flux_, tag_);
-  CalculateCoefficientsOnFaces(cells, cell_component, *flux, faces, face_component, db);
+  const CompositeVector* ordering =
+    ordering_key_.empty() ? nullptr : &S.Get<CompositeVector>(ordering_key_, tag_);
+  CalculateCoefficientsOnFaces(
+    cells, cell_component, *flux, faces, face_component, db, ordering);
 };
 
 
@@ -61,7 +73,8 @@ UpwindTotalFlux::CalculateCoefficientsOnFaces(const CompositeVector& cell_coef,
                                               const CompositeVector& flux,
                                               CompositeVector& face_coef,
                                               const std::string face_component,
-                                              const Teuchos::Ptr<Debugger>& db) const
+                                              const Teuchos::Ptr<Debugger>& db,
+                                              const CompositeVector* ordering) const
 {
   Teuchos::RCP<const AmanziMesh::Mesh> mesh = face_coef.Mesh();
 
@@ -77,6 +90,11 @@ UpwindTotalFlux::CalculateCoefficientsOnFaces(const CompositeVector& cell_coef,
   const Epetra_MultiVector& flux_v = *flux.ViewComponent("face", false);
   Epetra_MultiVector& coef_faces = *face_coef.ViewComponent(face_component, false);
   const Epetra_MultiVector& coef_cells = *cell_coef.ViewComponent(cell_component, true);
+  const Epetra_MultiVector* order_cells = nullptr;
+  if (ordering) {
+    ordering->ScatterMasterToGhosted("cell");
+    order_cells = ordering->ViewComponent("cell", true).get();
+  }
 
   // Identify upwind/downwind cells for each local face.  Note upwind/downwind
   // may be a ghost cell.
@@ -154,6 +172,17 @@ UpwindTotalFlux::CalculateCoefficientsOnFaces(const CompositeVector& cell_coef,
     // Determine the coefficient
     if (std::abs(flux_v[0][f]) >= flow_eps) {
       coef_faces[0][f] = coefs[0];
+    } else if (smoothing_ == Smoothing::MINIMUM) {
+      // the smaller cell, by the ordering field if there is one (boundary
+      // faces have no ordering value and use the coefficient)
+      bool uw_is_min = coefs[0] <= coefs[1];
+      if (order_cells && uw != -1 && dw != -1) {
+        uw_is_min = (*order_cells)[0][uw] <= (*order_cells)[0][dw];
+      }
+      double coef_min = uw_is_min ? coefs[0] : coefs[1];
+      double x = std::abs(flux_v[0][f]) / flow_eps;
+      double sigma = x * x * (3. - 2. * x);
+      coef_faces[0][f] = coef_min + sigma * (coefs[0] - coef_min);
     } else {
       // Parameterization of a linear scaling between upwind and downwind.
       double param = std::abs(flux_v[0][f]) / (2 * flow_eps) + 0.5;
