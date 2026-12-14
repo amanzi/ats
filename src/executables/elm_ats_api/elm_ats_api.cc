@@ -128,9 +128,15 @@ void ats_visualize(ELM_ATSDriver_ptr ats)
 }
 
 // call driver checkpoint
-void ats_checkpoint(ELM_ATSDriver_ptr ats)
+void ats_checkpoint(ELM_ATSDriver_ptr ats, int elm_nstep)
 {
-  reinterpret_cast<ATS::ELM_ATSDriver*>(ats)->checkpoint();
+  reinterpret_cast<ATS::ELM_ATSDriver*>(ats)->checkpoint(elm_nstep);
+}
+
+// set the checkpoint to restart from
+void ats_set_restart(ELM_ATSDriver_ptr ats, char const* dir, int elm_nstep)
+{
+  reinterpret_cast<ATS::ELM_ATSDriver*>(ats)->setRestart(std::string(dir), elm_nstep);
 }
 
 

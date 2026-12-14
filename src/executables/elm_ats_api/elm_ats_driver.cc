@@ -364,10 +364,29 @@ ELM_ATSDriver::parseParameterList()
   // construct TimeAdvancer here so time_advancer_->setup() is called in Driver::setup()
   // before State::Setup() allocates memory.
   //
-  // Build a combined plist the same way ATSDriver::createTimeAdvancer_() does,
-  // except that ELM controls checkpointing, so no checkpoint sublist is copied
-  // in.
+  // Build a combined plist the same way ATSDriver::createTimeAdvancer_() does.
+  // ELM controls when checkpoints are written, so the checkpoint sublist may
+  // set file names but not a schedule.
   auto ta_plist = Teuchos::rcp(new Teuchos::ParameterList(plist_->sublist("cycle driver")));
+  if (plist_->isSublist("checkpoint")) {
+    const auto& chkp_list = plist_->sublist("checkpoint");
+    for (auto entry = chkp_list.begin(); entry != chkp_list.end(); ++entry) {
+      const std::string& name = chkp_list.name(entry);
+      if (Keys::starts_with(name, "cycles") || Keys::starts_with(name, "times")) {
+        Errors::Message msg;
+        msg << "ELM_ATSDriver: checkpoint parameter \"" << name
+            << "\" is not allowed; ELM controls when ATS checkpoints are written.";
+        Exceptions::amanzi_throw(msg);
+      }
+    }
+    ta_plist->sublist("checkpoint") = chkp_list;
+  }
+  // files are numbered by ELM's nstep, e.g. elm.ats.checkpoint-0000005.h5
+  auto& ta_chkp_list = ta_plist->sublist("checkpoint");
+  if (!ta_chkp_list.isParameter("file name base"))
+    ta_chkp_list.set<std::string>("file name base", "elm.ats.checkpoint-");
+  if (!ta_chkp_list.isParameter("file name digits"))
+    ta_chkp_list.set<int>("file name digits", 7);
   if (plist_->isSublist("observations"))
     ta_plist->sublist("observations") = plist_->sublist("observations");
   if (plist_->isSublist("visualization"))
@@ -737,9 +756,19 @@ void ELM_ATSDriver::visualize()
 }
 
 
-void ELM_ATSDriver::checkpoint()
+void ELM_ATSDriver::checkpoint(int elm_nstep)
 {
-  time_advancer_->checkpoint(true);
+  time_advancer_->checkpoint(true, elm_nstep);
+}
+
+
+void ELM_ATSDriver::setRestart(const std::string& dir, int elm_nstep)
+{
+  restart_ = true;
+  restart_filename_ =
+    (std::filesystem::path(dir) / time_advancer_->checkpointFilename(elm_nstep)).string();
+  if (vo_->os_OK(Teuchos::VERB_LOW))
+    *vo_->os() << "Restarting from checkpoint: " << restart_filename_ << std::endl;
 }
 
 
@@ -781,6 +810,9 @@ void ELM_ATSDriver::initValue_(const Key& key, double value)
 
 void ELM_ATSDriver::setScalar(const ELM::VarID& scalar_id, double in)
 {
+  // ELM owns the clock: TIME, set before initialize(), is the start time
+  // (overridden by the checkpoint time on restart).
+  if (scalar_id == ELM::VarID::TIME) t0_ = in;
   KeyTag scalar_key = key_map_.at(scalar_id);
   S_->GetW<double>(scalar_key.first, scalar_key.second, scalar_key.first) = in;
 }

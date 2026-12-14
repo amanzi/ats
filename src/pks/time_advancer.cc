@@ -325,13 +325,21 @@ TimeAdvancer::observe()
 }
 
 
+std::string
+TimeAdvancer::checkpointFilename(int file_number) const
+{
+  return checkpoint_obj_->Filename(file_number);
+}
+
+
 bool
-TimeAdvancer::checkpoint(bool force)
+TimeAdvancer::checkpoint(bool force, int file_number)
 {
   int cycle = S_->get_cycle(tag_next_);
   double time = S_->get_time(tag_next_);
   bool dump = force || checkpoint_obj_->DumpRequested(cycle, time);
-  if (dump) checkpoint_obj_->Write(*S_);
+  if (dump)
+    checkpoint_obj_->Write(*S_, Amanzi::Checkpoint::WriteType::STANDARD, nullptr, file_number);
   return dump;
 }
 

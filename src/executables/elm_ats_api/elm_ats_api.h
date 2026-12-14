@@ -94,7 +94,11 @@ void ats_advance_test(ELM_ATSDriver_ptr ats);
 
 // force vis or checkpoint
 void ats_visualize(ELM_ATSDriver_ptr ats);
-void ats_checkpoint(ELM_ATSDriver_ptr ats);
+void ats_checkpoint(ELM_ATSDriver_ptr ats, int elm_nstep);
+
+// restart from the checkpoint in dir written at ELM step elm_nstep; call
+// before ats_initialize()
+void ats_set_restart(ELM_ATSDriver_ptr ats, char const* dir, int elm_nstep);
 
 
 //
