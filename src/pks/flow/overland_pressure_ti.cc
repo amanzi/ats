@@ -164,7 +164,7 @@ OverlandPressureFlow::UpdatePreconditioner(double t, Teuchos::RCP<const TreeVect
     iter_counter_time_ = t;
   }
 
-  AMANZI_ASSERT(std::abs(S_->get_time(tag_next_) - t) <= 1.e-4 * t);
+  AMANZI_ASSERT(std::abs(S_->get_time(tag_next_) - t) <= 1.e-4 * std::abs(t));
   PK_PhysicalBDF_Default::Solution_to_State(*up, tag_next_);
 
   // calculating the operator is done in 3 steps:
