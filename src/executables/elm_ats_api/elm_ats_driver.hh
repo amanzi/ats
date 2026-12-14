@@ -50,7 +50,13 @@ class ELM_ATSDriver : public Driver {
   void advanceTest();
   void finalize();
   void visualize();
-  void checkpoint();
+
+  // Checkpoints are written only when ELM asks, numbered by ELM's step.
+  void checkpoint(int elm_nstep);
+
+  // Restart from the checkpoint in dir numbered elm_nstep.  Must be called
+  // before initialize().
+  void setRestart(const std::string& dir, int elm_nstep);
 
   void setScalar(const ELM::VarID& scalar_id, double in);
   double getScalar(const ELM::VarID& scalar_id);

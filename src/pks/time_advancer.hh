@@ -101,7 +101,9 @@ class TimeAdvancer {
   // vis/obs/checkpoint helpers
   bool visualize(bool force = false);
   void observe();
-  bool checkpoint(bool force = false);
+  // Files are numbered by file_number, or by the cycle if file_number < 0.
+  bool checkpoint(bool force = false, int file_number = -1);
+  std::string checkpointFilename(int file_number) const;
 
  protected:
   // Hooks called after each inner step — override for custom behavior.
