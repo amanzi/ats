@@ -348,12 +348,13 @@ OverlandPressureFlow::SetupOverlandFlow_()
   // transport, ...) gets a velocity consistent with the current flux.
   Teuchos::ParameterList& velo_list =
     S_->GetEvaluatorList(Keys::getKey(velocity_key_, tag_next_));
-  if (!velo_list.isParameter("evaluator type")) {
-    velo_list.set<std::string>("evaluator type", "velocity reconstruction");
-    velo_list.set<bool>("is surface", true);
-    velo_list.set<std::string>("water flux key", flux_key_);
-    velo_list.set<std::string>("molar density liquid key", molar_dens_key_);
-    velo_list.set<std::string>("ponded depth key", pd_key_);
+  // Note that get() with a default only sets parameters the user has not.
+  if (velo_list.get<std::string>("evaluator type", "velocity reconstruction") ==
+      "velocity reconstruction") {
+    velo_list.get<bool>("is surface", true);
+    velo_list.get<std::string>("water flux key", flux_key_);
+    velo_list.get<std::string>("molar density liquid key", molar_dens_key_);
+    velo_list.get<std::string>("ponded depth key", pd_key_);
   }
   requireEvaluatorAtNext(velocity_key_, tag_next_, *S_)
     .SetMesh(mesh_)
