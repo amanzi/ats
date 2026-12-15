@@ -38,7 +38,7 @@
 
      DEPENDENCIES:
 
-   - `"velocity`" **SURFACE-DOMAIN-velocity**
+   - `"velocity`" **SURFACE-DOMAIN-water_velocity**
    - `"sediment`" **SURFACE-DOMAIN-sediment**
    - `"stem_diameter`" **SURFACE-DOMAIN-stem_diameter**
    - `"stem_height`" **SURFACE-DOMAIN-stem_height**

@@ -35,7 +35,7 @@ where :math:`Q_{e_0}` is an empirical coefficient,  :math:`\tau_e` is a critical
 
    DEPENDENCIES:
 
-   - `"velocity`" **DOMAIN-velocity**
+   - `"velocity`" **DOMAIN-water_velocity**
 
 */
 

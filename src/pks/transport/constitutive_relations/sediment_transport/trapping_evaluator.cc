@@ -21,7 +21,7 @@ TrappingRateEvaluator ::TrappingRateEvaluator(Teuchos::ParameterList& plist)
   Tag tag = my_keys_.front().second;
   Key domain_name = Keys::getDomain(my_keys_.front().first);
 
-  velocity_key_ = Keys::readKey(plist_, domain_name, "velocity", "velocity");
+  velocity_key_ = Keys::readKey(plist_, domain_name, "velocity", "water_velocity");
   dependencies_.insert(KeyTag{ velocity_key_, tag });
 
   sediment_key_ = Keys::readKey(plist_, domain_name, "sediment", "sediment");

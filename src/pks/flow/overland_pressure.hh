@@ -92,6 +92,8 @@ pressure as a primary variable:
    - `"conserved quantity`" **DOMAIN-water_content** ``[mol]``
    - `"elevation`" **DOMAIN-elevation** ``[m]``
    - `"slope magnitude`" **DOMAIN-slope_magnitude** ``[-]``
+   - `"velocity`" **DOMAIN-water_velocity** surface water velocity vector,
+     reconstructed from the flux ``[m s^-1]``
 
    EVALUATORS:
 

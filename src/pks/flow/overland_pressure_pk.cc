@@ -73,7 +73,7 @@ OverlandPressureFlow::parseParameterList()
   potential_key_ = Keys::readKey(*plist_, domain_, "potential", "pres_elev");
   flux_key_ = Keys::readKey(*plist_, domain_, "water flux", "water_flux");
   flux_dir_key_ = Keys::readKey(*plist_, domain_, "water flux direction", "water_flux_direction");
-  velocity_key_ = Keys::readKey(*plist_, domain_, "velocity", "velocity");
+  velocity_key_ = Keys::readKey(*plist_, domain_, "velocity", "water_velocity");
   elev_key_ = Keys::readKey(*plist_, domain_, "elevation", "elevation");
   pd_key_ = Keys::readKey(*plist_, domain_, "ponded depth", "ponded_depth");
   pd_bar_key_ =

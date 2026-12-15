@@ -23,7 +23,7 @@ ErosionRateEvaluator ::ErosionRateEvaluator(Teuchos::ParameterList& plist)
   Tag tag = my_keys_.front().second;
   Key domain_name = Keys::getDomain(my_keys_.front().first);
 
-  velocity_key_ = Keys::readKey(plist_, domain_name, "velocity", "velocity");
+  velocity_key_ = Keys::readKey(plist_, domain_name, "velocity", "water_velocity");
   Key pres_key = Keys::readKey(plist_, domain_name, "pressure", "pressure");
 
   tau_e_ = plist_.get<double>("critical shear stress");
