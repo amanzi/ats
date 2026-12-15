@@ -46,6 +46,14 @@ Morphology_PK::parseParameterList()
   auto [flow_current_tag, flow_next_tag] = tags_[0];
   auto [transport_current_tag, transport_next_tag] = tags_[1];
 
+  // Erosion is sensitive to velocity overshoots in nearly dry cells, so by
+  // default use a larger minimum ponded depth for the surface velocity than
+  // the velocity reconstruction evaluator's general default.  get() only sets
+  // this if the user has not.
+  Key velo_key = Keys::readKey(*plist_, domain_, "velocity", "water_velocity");
+  S_->GetEvaluatorList(Keys::getKey(velo_key, flow_next_tag))
+    .get<double>("minimum ponded depth [m]", 1.e-2);
+
   dens_key_ = Keys::readKey(*plist_, domain_, "mass density liquid", "mass_density_liquid");
   pd_key_ = Keys::readKey(*plist_, domain_, "ponded depth", "ponded_depth");
   // if subcycling transport, need an interpolation eval for density
