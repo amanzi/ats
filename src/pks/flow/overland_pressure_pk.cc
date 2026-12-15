@@ -117,7 +117,6 @@ OverlandPressureFlow::parseParameterList()
   patm_hard_limit_ = plist_->get<bool>("allow no negative ponded depths", false);
 
   // see amanzi/ats#32 -- this seems way too high
-  min_vel_ponded_depth_ = plist_->get<double>("min ponded depth for velocity calculation", 1e-2);
   min_tidal_bc_ponded_depth_ = plist_->get<double>("min ponded depth for tidal bc", 0.02);
 
   // require a few primary variable keys now to set the leaf node in the dep graph
@@ -355,7 +354,6 @@ OverlandPressureFlow::SetupOverlandFlow_()
     velo_list.set<std::string>("water flux key", flux_key_);
     velo_list.set<std::string>("molar density liquid key", molar_dens_key_);
     velo_list.set<std::string>("ponded depth key", pd_key_);
-    velo_list.set<double>("minimum ponded depth [m]", min_vel_ponded_depth_);
   }
   requireEvaluatorAtNext(velocity_key_, tag_next_, *S_)
     .SetMesh(mesh_)

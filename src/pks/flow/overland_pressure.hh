@@ -72,9 +72,6 @@ pressure as a primary variable:
    * `"allow no negative ponded depths`" ``[bool]`` **false** Modifies all
      correction updates to ensure only positive ponded depth is allowed.
 
-   * `"min ponded depth for velocity calculation`" ``[double]`` **1.e-2** For
-     ponded depth below this height, declare the velocity 0.
-
    * `"min ponded depth for tidal bc`" ``[double]`` **0.02** Control on the
      tidal boundary condition.  TODO: This should live in the BC spec?
 
@@ -93,7 +90,10 @@ pressure as a primary variable:
    - `"elevation`" **DOMAIN-elevation** ``[m]``
    - `"slope magnitude`" **DOMAIN-slope_magnitude** ``[-]``
    - `"velocity`" **DOMAIN-water_velocity** surface water velocity vector,
-     reconstructed from the flux ``[m s^-1]``
+     reconstructed from the flux ``[m s^-1]``.  By default, this is provided by
+     a `"velocity reconstruction`" evaluator; options, such as the minimum
+     ponded depth below which velocity is zero, may be set in that
+     evaluator's list (see :ref:`evaluator-velocity-reconstruction-spec`).
 
    EVALUATORS:
 
@@ -266,7 +266,7 @@ class OverlandPressureFlow : public PK_PhysicalBDF_Default {
   double p_limit_;
   double patm_limit_;
   bool patm_hard_limit_;
-  double min_vel_ponded_depth_, min_tidal_bc_ponded_depth_;
+  double min_tidal_bc_ponded_depth_;
 
   // coupling term
   bool coupled_to_subsurface_via_head_;
