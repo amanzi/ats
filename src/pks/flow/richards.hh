@@ -234,9 +234,6 @@ class Richards : public PK_PhysicalBDF_Default {
   // -- Is the previous step valid
   virtual bool IsValid(const Teuchos::RCP<const TreeVector>& u) override;
 
-  // -- Update diagnostics for vis.
-  virtual void CalculateDiagnostics(const Tag& tag) override;
-
   // ConstantTemperature is a BDFFnBase
   // computes the non-linear functional g = g(t,u,udot)
   virtual void FunctionalResidual(double t_old,
@@ -281,7 +278,6 @@ class Richards : public PK_PhysicalBDF_Default {
   virtual bool UpdatePermeabilityData_(const Tag& tag);
   virtual bool UpdatePermeabilityDerivativeData_(const Tag& tag);
 
-  virtual void UpdateVelocity_(const Tag& tag);
   virtual void InitializeHydrostatic_(const Tag& tag);
 
   // physical methods

@@ -7,9 +7,6 @@
   Authors: Ethan Coon (coonet@ornl.gov)
 */
 
-#include "Teuchos_LAPACK.hpp"
-#include "Teuchos_SerialDenseMatrix.hpp"
-#include "Teuchos_SerialDenseVector.hpp"
 #include "Epetra_MultiVector.h"
 
 #include "flow_bc_factory.hh"
@@ -347,8 +344,20 @@ OverlandPressureFlow::SetupOverlandFlow_()
     ->SetGhosted()
     ->SetComponent("face", AmanziMesh::Entity_kind::FACE, 1);
 
-  // velocity for diagnostics
-  requireEvaluatorAtNext(velocity_key_, Tags::NEXT, *S_, name_)
+  // velocity, reconstructed from the flux.  This is a secondary evaluator (not
+  // owned by this PK) so that anything using it (vis, dispersion or sediment
+  // transport, ...) gets a velocity consistent with the current flux.
+  Teuchos::ParameterList& velo_list =
+    S_->GetEvaluatorList(Keys::getKey(velocity_key_, tag_next_));
+  if (!velo_list.isParameter("evaluator type")) {
+    velo_list.set<std::string>("evaluator type", "velocity reconstruction");
+    velo_list.set<bool>("is surface", true);
+    velo_list.set<std::string>("water flux key", flux_key_);
+    velo_list.set<std::string>("molar density liquid key", molar_dens_key_);
+    velo_list.set<std::string>("ponded depth key", pd_key_);
+    velo_list.set<double>("minimum ponded depth [m]", min_vel_ponded_depth_);
+  }
+  requireEvaluatorAtNext(velocity_key_, tag_next_, *S_)
     .SetMesh(mesh_)
     ->SetGhosted()
     ->SetComponent("cell", AmanziMesh::Entity_kind::CELL, 2);
@@ -532,10 +541,6 @@ OverlandPressureFlow::Initialize()
 
   S_->GetW<CompositeVector>(flux_dir_key_, tag_next_, name_).PutScalar(0.);
   S_->GetRecordW(flux_dir_key_, tag_next_, name_).set_initialized();
-
-  S_->GetW<CompositeVector>(velocity_key_, Tags::NEXT, name_).PutScalar(0.);
-  changedEvaluatorPrimary(velocity_key_, Tags::NEXT, *S_);
-  S_->GetRecordW(velocity_key_, Tags::NEXT, name_).set_initialized();
 };
 
 
@@ -557,83 +562,6 @@ OverlandPressureFlow::CommitStep(double t_old, double t_new, const Tag& tag_next
 
   // also save ponded depth
   assign(pd_key_, tag_current, tag_next, *S_);
-};
-
-
-// -----------------------------------------------------------------------------
-// Update diagnostics -- used prior to vis.
-// -----------------------------------------------------------------------------
-void
-OverlandPressureFlow::CalculateDiagnostics(const Tag& tag)
-{
-  Teuchos::OSTab tab = vo_->getOSTab();
-  if (vo_->os_OK(Teuchos::VERB_EXTREME))
-    *vo_->os() << "Calculating diagnostic variables." << std::endl;
-
-  // update the cell velocities
-  UpdateBoundaryConditions_(tag_next_);
-
-  // update the stiffness matrix
-  auto conductivity = S_->GetPtr<CompositeVector>(uw_cond_key_, tag_next_);
-  matrix_diff_->SetScalarCoefficient(conductivity, Teuchos::null);
-  matrix_diff_->UpdateMatrices(Teuchos::null, Teuchos::null);
-  FixBCsForOperator_(tag_next_, matrix_diff_.ptr()); // deals with zero gradient case
-  matrix_diff_->ApplyBCs(true, true, true);
-
-  // derive fluxes
-  Teuchos::RCP<const CompositeVector> potential =
-    S_->GetPtr<CompositeVector>(potential_key_, tag_next_);
-  Teuchos::RCP<CompositeVector> flux = S_->GetPtrW<CompositeVector>(flux_key_, tag_next_, name_);
-  matrix_diff_->UpdateFlux(potential.ptr(), flux.ptr());
-
-  // update velocity
-  Epetra_MultiVector& velocity =
-    *S_->GetPtrW<CompositeVector>(velocity_key_, tag, name_)->ViewComponent("cell", true);
-  flux->ScatterMasterToGhosted("face");
-  const Epetra_MultiVector& flux_f = *flux->ViewComponent("face", true);
-  const Epetra_MultiVector& nliq_c =
-    *S_->GetPtr<CompositeVector>(molar_dens_key_, tag_next_)->ViewComponent("cell");
-  const Epetra_MultiVector& pd_c =
-    *S_->GetPtr<CompositeVector>(pd_key_, tag_next_)->ViewComponent("cell");
-
-  int d(mesh_->getSpaceDimension());
-  AmanziGeometry::Point local_velocity(d);
-
-  Teuchos::LAPACK<int, double> lapack;
-  Teuchos::SerialDenseMatrix<int, double> matrix(d, d);
-  Teuchos::SerialDenseVector<int, double> rhs(d);
-
-  int ncells_owned =
-    mesh_->getNumEntities(AmanziMesh::Entity_kind::CELL, AmanziMesh::Parallel_kind::OWNED);
-  for (int c = 0; c != ncells_owned; ++c) {
-    auto faces = mesh_->getCellFaces(c);
-    int nfaces = faces.size();
-
-    for (int i = 0; i != d; ++i) rhs[i] = 0.0;
-    matrix.putScalar(0.0);
-
-    for (int n = 0; n != nfaces; ++n) { // populate least-square matrix
-      int f = faces[n];
-      const AmanziGeometry::Point& normal = mesh_->getFaceNormal(f);
-      double area = mesh_->getFaceArea(f);
-
-      for (int i = 0; i != d; ++i) {
-        rhs[i] += normal[i] * flux_f[0][f];
-        matrix(i, i) += normal[i] * normal[i];
-        for (int j = i + 1; j < d; ++j) {
-          matrix(j, i) = matrix(i, j) += normal[i] * normal[j];
-        }
-      }
-    }
-
-    int info;
-    lapack.POSV('U', d, 1, matrix.values(), d, rhs.values(), d, &info);
-
-    // NOTE this is probably wrong in the frozen case?  pd --> uf*pd?
-    for (int i = 0; i != d; ++i)
-      velocity[i][c] =
-        pd_c[0][c] > min_vel_ponded_depth_ ? rhs[i] / (nliq_c[0][c] * pd_c[0][c]) : 0.;
-  }
 };
 
 

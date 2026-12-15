@@ -158,9 +158,6 @@ class OverlandPressureFlow : public PK_PhysicalBDF_Default {
   // -- Commit any secondary (dependent) variables.
   virtual void CommitStep(double t_old, double t_new, const Tag& tag) override;
 
-  // -- Update diagnostics for vis.
-  virtual void CalculateDiagnostics(const Tag& tag) override;
-
   // ConstantTemperature is a BDFFnBase
   // computes the non-linear functional g = g(t,u,udot)
   void FunctionalResidual(double t_old,

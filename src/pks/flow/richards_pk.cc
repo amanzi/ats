@@ -94,7 +94,6 @@ Richards::parseParameterList()
   flux_dir_key_ = Keys::readKey(*plist_, domain_, "darcy flux direction", "water_flux_direction");
 
   velocity_key_ = Keys::readKey(*plist_, domain_, "darcy velocity", "darcy_velocity");
-  requireEvaluatorAtNext(velocity_key_, Tags::NEXT, *S_, name_);
 
   sat_key_ = Keys::readKey(*plist_, domain_, "saturation", "saturation_liquid");
   sat_gas_key_ = Keys::readKey(*plist_, domain_, "saturation gas", "saturation_gas");
@@ -418,9 +417,18 @@ Richards::SetupRichardsFlow_()
     ->SetGhosted()
     ->SetComponent("face", AmanziMesh::Entity_kind::FACE, 1);
 
-  // -- also need a velocity, but only for vis/diagnostics, so might as well
-  // -- only keep at NEXT
-  requireEvaluatorAtNext(velocity_key_, Tags::NEXT, *S_, name_)
+  // -- Darcy velocity, reconstructed from the flux.  This is a secondary
+  // -- evaluator (not owned by this PK) so that anything using it (vis,
+  // -- dispersion in transport, ...) gets a velocity consistent with the
+  // -- current flux.
+  Teuchos::ParameterList& velo_list =
+    S_->GetEvaluatorList(Keys::getKey(velocity_key_, tag_next_));
+  if (!velo_list.isParameter("evaluator type")) {
+    velo_list.set<std::string>("evaluator type", "velocity reconstruction");
+    velo_list.set<std::string>("water flux key", flux_key_);
+    velo_list.set<std::string>("molar density liquid key", molar_dens_key_);
+  }
+  requireEvaluatorAtNext(velocity_key_, tag_next_, *S_)
     .SetMesh(mesh_)
     ->SetGhosted()
     ->SetComponent("cell", AmanziMesh::Entity_kind::CELL, 3);
@@ -554,8 +562,6 @@ Richards::Initialize()
 
   S_->GetW<CompositeVector>(flux_dir_key_, tag_next_, name()).PutScalar(0.0);
   S_->GetRecordW(flux_dir_key_, tag_next_, name()).set_initialized();
-  S_->GetW<CompositeVector>(velocity_key_, Tags::NEXT, name()).PutScalar(0.0);
-  S_->GetRecordW(velocity_key_, Tags::NEXT, name()).set_initialized();
 
   // operators
   const AmanziGeometry::Point& g = S_->Get<AmanziGeometry::Point>("gravity", Tags::DEFAULT);
@@ -757,44 +763,6 @@ Richards::IsValid(const Teuchos::RCP<const TreeVector>& u)
   }
   return PK_PhysicalBDF_Default::IsValid(u);
 }
-
-
-// -----------------------------------------------------------------------------
-// Update any diagnostic variables prior to vis (in this case velocity field).
-// -----------------------------------------------------------------------------
-void
-Richards::CalculateDiagnostics(const Tag& tag)
-{
-  AMANZI_ASSERT(tag == Tags::NEXT); // what else would this be?
-  Teuchos::OSTab tab = vo_->getOSTab();
-  if (vo_->os_OK(Teuchos::VERB_EXTREME))
-    *vo_->os() << "Calculating diagnostic variables." << std::endl;
-
-  // update the cell velocities
-  UpdateBoundaryConditions_(tag_next_);
-
-  Teuchos::RCP<const CompositeVector> pres = S_->GetPtr<CompositeVector>(key_, tag_next_);
-  Teuchos::RCP<const CompositeVector> rel_perm =
-    S_->GetPtr<CompositeVector>(uw_coef_key_, tag_next_);
-  Teuchos::RCP<const CompositeVector> rho = S_->GetPtr<CompositeVector>(mass_dens_key_, tag_next_);
-
-  // update mass matrix?
-  if (S_->GetEvaluator(perm_key_, tag_next_).Update(*S_, name_ + " matrix diff"))
-    matrix_diff_->SetTensorCoefficient(
-      Teuchos::rcpFromRef(S_->Get<TensorVector>(perm_key_, tag_next_).data));
-
-  // update the stiffness matrix
-  matrix_diff_->SetDensity(rho);
-  matrix_diff_->SetScalarCoefficient(rel_perm, Teuchos::null);
-  matrix_diff_->UpdateMatrices(Teuchos::null, pres.ptr());
-  matrix_diff_->ApplyBCs(true, true, true);
-
-  // derive fluxes
-  Teuchos::RCP<CompositeVector> flux = S_->GetPtrW<CompositeVector>(flux_key_, tag_next_, name_);
-  matrix_diff_->UpdateFlux(pres.ptr(), flux.ptr());
-  flux->ScatterMasterToGhosted("face");
-  UpdateVelocity_(tag);
-};
 
 
 // -----------------------------------------------------------------------------
