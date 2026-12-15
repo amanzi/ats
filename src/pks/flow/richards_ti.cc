@@ -32,6 +32,7 @@ Richards::FunctionalResidual(double t_old,
   AMANZI_ASSERT(std::abs(S_->get_time(tag_current_) - t_old) < 1.e-4 * h);
   AMANZI_ASSERT(std::abs(S_->get_time(tag_next_) - t_new) < 1.e-4 * h);
 
+
   // zero out residual
   Teuchos::RCP<CompositeVector> res = g->Data();
   res->PutScalar(0.0);
@@ -45,6 +46,7 @@ Richards::FunctionalResidual(double t_old,
                << "Residual calculation: t0 = " << t_old << " t1 = " << t_new << " h = " << h
                << std::endl;
 
+  
   // debugging -- write primary variables to screen
   db_->WriteCellInfo(true);
   std::vector<std::string> vnames{ "p_old", "p_new" };
@@ -99,6 +101,17 @@ Richards::FunctionalResidual(double t_old,
   db_->WriteVectors(vnames, vecs);
   db_->WriteVector("res (acc)", res.ptr(), true);
 
+  // std::cout<<"Solution\n";
+  // std::cout<<*u->ViewComponent("cell")<<"\n"; 
+  // if (u->HasComponent("boundary_face")){
+  //   std::cout<<*u->ViewComponent("boundary_face")<<"\n";
+  // }
+    
+  // std::cout<<*res->ViewComponent("cell")<<"\n";
+  // if (res->HasComponent("boundary_face")){
+  //   std::cout<<*res->ViewComponent("boundary_face")<<"\n";
+  // }
+  
   // source term
   if (is_source_term_) {
     if (explicit_source_) {

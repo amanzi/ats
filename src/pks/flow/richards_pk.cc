@@ -538,6 +538,9 @@ Richards::Initialize()
   // Initialize in the standard ways
   PK_PhysicalBDF_Default::Initialize();
 
+  std::cout<<*solution_->Data()->ViewComponent("cell")<<"\n";
+  std::cout<<*solution_->Data()->ViewComponent("boundary_face")<<"\n";
+
   // Set extra fields as initialized -- these don't currently have evaluators,
   // and will be initialized in the call to commit_state()
   S_->GetW<CompositeVector>(uw_coef_key_, tag_next_, name_).PutScalar(1.0);
@@ -655,6 +658,19 @@ Richards::InitializeHydrostatic_(const Tag& tag)
         }
       }
     }
+
+    if (pres->HasComponent("boundary_face")) {
+      pres->ScatterMasterToGhosted("cell");
+      const Epetra_MultiVector& pres_c = *pres->ViewComponent("cell", false);
+      Epetra_MultiVector& pres_bf = *pres->ViewComponent("boundary_face", false);
+      for (int bf = 0; bf != pres_bf.MyLength(); ++bf) {
+        int f = mesh_->getMap(AmanziMesh::Entity_kind::FACE, false)
+                  .LID(mesh_->getMap(AmanziMesh::Entity_kind::BOUNDARY_FACE, false).GID(bf));
+        auto f_cells = mesh_->getFaceCells(f);
+        // boundary face has exactly one adjacent cell
+        pres_bf[0][bf] = pres_c[0][f_cells[0]];
+      }
+    }
     S_->GetRecordW(key_, tag, name()).set_initialized();
   }
 
@@ -676,12 +692,25 @@ Richards::InitializeHydrostatic_(const Tag& tag)
       pres_c[0][c] = p_atm + rho * g * (z_wt - mesh_->getCellCentroid(c)[z_index]);
     }
 
+    std::cout<<pres_c<<"\n";
+
     if (pres->HasComponent("face")) {
       Epetra_MultiVector& pres_f = *pres->ViewComponent("face", false);
       for (int f = 0; f != pres_f.MyLength(); ++f) {
         pres_f[0][f] = p_atm + rho * g * (z_wt - mesh_->getFaceCentroid(f)[z_index]);
       }
     }
+
+    if (pres->HasComponent("boundary_face")) {
+      Epetra_MultiVector& pres_bf = *pres->ViewComponent("boundary_face", false);
+      for (int bf = 0; bf != pres_bf.MyLength(); ++bf) {
+        int f = mesh_->getMap(AmanziMesh::Entity_kind::FACE, false)
+                  .LID(mesh_->getMap(AmanziMesh::Entity_kind::BOUNDARY_FACE, false).GID(bf));
+        pres_bf[0][bf] = p_atm + rho * g * (z_wt - mesh_->getFaceCentroid(f)[z_index]);
+      }
+      std::cout<<pres_bf<<"\n";
+    }
+    
     S_->GetRecordW(key_, tag, name()).set_initialized();
   }
 }
@@ -1423,7 +1452,7 @@ Richards::ModifyPredictorWC_(double h, Teuchos::RCP<TreeVector> u)
 void
 Richards::CalculateConsistentFaces(const Teuchos::Ptr<CompositeVector>& u)
 {
-  if (!u->HasComponent("face")) return; // not need
+  if (!u->HasComponent("face") && !u->HasComponent("boundary_face")) return; // not needed
 
   // VerboseObject stuff.
   Teuchos::OSTab tab = vo_->getOSTab();
@@ -1433,19 +1462,34 @@ Richards::CalculateConsistentFaces(const Teuchos::Ptr<CompositeVector>& u)
   // average cells to faces to give a reasonable initial guess
   u->ScatterMasterToGhosted("cell");
   const Epetra_MultiVector& u_c = *u->ViewComponent("cell", true);
-  Epetra_MultiVector& u_f = *u->ViewComponent("face", false);
 
-  int f_owned = u_f.MyLength();
-  for (int f = 0; f != f_owned; ++f) {
-    auto cells = mesh_->getFaceCells(f);
-    int ncells = cells.size();
+  if (u->HasComponent("face")) {
+    Epetra_MultiVector& u_f = *u->ViewComponent("face", false);
+    int f_owned = u_f.MyLength();
+    for (int f = 0; f != f_owned; ++f) {
+      auto cells = mesh_->getFaceCells(f);
+      int ncells = cells.size();
 
-    double face_value = 0.0;
-    for (int n = 0; n != ncells; ++n) {
-      face_value += u_c[0][cells[n]];
+      double face_value = 0.0;
+      for (int n = 0; n != ncells; ++n) {
+        face_value += u_c[0][cells[n]];
+      }
+      u_f[0][f] = face_value / ncells;
     }
-    u_f[0][f] = face_value / ncells;
   }
+
+  if (u->HasComponent("boundary_face")) {
+    Epetra_MultiVector& u_bf = *u->ViewComponent("boundary_face", false);
+    int bf_owned = u_bf.MyLength();
+    for (int bf = 0; bf != bf_owned; ++bf) {
+      int f = mesh_->getMap(AmanziMesh::Entity_kind::FACE, false)
+                .LID(mesh_->getMap(AmanziMesh::Entity_kind::BOUNDARY_FACE, false).GID(bf));
+      auto cells = mesh_->getFaceCells(f);
+      // boundary face has exactly one adjacent cell
+      u_bf[0][bf] = u_c[0][cells[0]];
+    }
+  }
+
   ChangedSolution();
 
   // Using the old BCs, so should use the old rel perm?
@@ -1542,9 +1586,9 @@ Richards::ModifyCorrection(double h,
   // if the primary variable has boundary face, this is for upwinding rel
   // perms and is never actually used.  Make sure it does not go to undefined
   // pressures.
-  if (du->Data()->HasComponent("boundary_face")) {
-    du->Data()->ViewComponent("boundary_face")->PutScalar(0.);
-  }
+  // if (du->Data()->HasComponent("boundary_face")) {
+  //   du->Data()->ViewComponent("boundary_face")->PutScalar(0.);
+  // }
 
   // debugging -- remove me! --etc
   for (CompositeVector::name_iterator comp = du->Data() ->begin(); comp != du->Data()->end();
