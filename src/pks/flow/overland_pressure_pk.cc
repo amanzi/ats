@@ -562,6 +562,20 @@ OverlandPressureFlow::CommitStep(double t_old, double t_new, const Tag& tag_next
 
   // also save ponded depth
   assign(pd_key_, tag_current, tag_next, *S_);
+
+  // At the initial commit (before the first cycle), the flux has not yet been
+  // computed from the initial condition.  Compute it here, the same way the
+  // residual does, so that the flux (and anything derived from it,
+  // e.g. velocity) is consistent with the initial condition.
+  //
+  // Note that t_old == t_new does not identify the initial commit: some MPCs
+  // (e.g. MPCPermafrostSplitFlux) re-commit sub-PKs with zero-length steps.
+  if (S_->get_cycle() < 0 && tag_next == tag_next_) {
+    S_->GetEvaluator(potential_key_, tag_next_).Update(*S_, name_);
+    UpdateBoundaryConditions_(tag_next_);
+    CompositeVector res(S_->Get<CompositeVector>(key_, tag_next_));
+    ApplyDiffusion_(tag_next_, Teuchos::ptr(&res));
+  }
 };
 
 
