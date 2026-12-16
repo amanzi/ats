@@ -115,13 +115,9 @@ TranspirationDistributionEvaluator::Evaluate_(const State& S,
           S.get_time(), region_lc.second.leaf_on_doy, region_lc.second.leaf_off_doy)) {
       for (int sc : lc_ids) {
         double column_total = 0.;
-        double f_root_total = 0.;
-        double f_wp_total = 0.;
-        double var_dz = 0.;
         for (auto c : subsurf_mesh.columns.getCells(sc)) {
           result_v[0][c] = f_wp[0][c] * f_root[0][c];
           column_total += result_v[0][c];
-          if (f_wp[0][c] * f_root[0][c] > 0) var_dz += cv[0][c];
         }
 
         if (column_total > 0.) {

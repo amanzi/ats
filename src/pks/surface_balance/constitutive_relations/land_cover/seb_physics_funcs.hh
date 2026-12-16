@@ -96,7 +96,7 @@ double StabilityFunction(double air_temp,
 // ------------------------------------------------------------------------------------------
 double SaturatedVaporPressure(double temp);
 double SaturatedVaporPressureELM(double temp);
-double SaturatedSpecificHumidityELM(double temp);
+double SaturatedSpecificHumidityELM(double temp, const ModelParams& params);
 
 
 //
