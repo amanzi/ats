@@ -37,7 +37,7 @@ of sediment flocs, :math:`\tau_d` is a critical shear stress, C in a sediment mo
 
    DEPENDENCIES:
 
-   - `"velocity`" **DOMAIN-velocity**
+   - `"velocity`" **DOMAIN-water_velocity**
    - `"sediment`" **DOMAIN-sediment**
 
 */

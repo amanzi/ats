@@ -23,6 +23,11 @@
 
   <Parameter name="deformable mesh" type="bool" value="true" />
 
+  By default, this PK sets the surface water velocity evaluator's
+  "minimum ponded depth [m]" to 1e-2, as erosion is sensitive to velocity
+  overshoots in nearly dry cells.  This may be overridden by setting it in
+  that evaluator's list.
+
 
 */
 

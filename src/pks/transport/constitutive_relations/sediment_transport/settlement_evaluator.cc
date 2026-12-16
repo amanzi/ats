@@ -21,7 +21,7 @@ SettlementRateEvaluator::SettlementRateEvaluator(Teuchos::ParameterList& plist)
   Tag tag = my_keys_.front().second;
   Key domain_name = Keys::getDomain(my_keys_.front().first);
 
-  velocity_key_ = Keys::readKey(plist_, domain_name, "velocity", "velocity");
+  velocity_key_ = Keys::readKey(plist_, domain_name, "velocity", "water_velocity");
   sediment_key_ = Keys::readKey(plist_, domain_name, "sediment", "sediment");
 
   dependencies_.insert(KeyTag{ sediment_key_, tag });

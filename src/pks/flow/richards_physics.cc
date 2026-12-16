@@ -7,9 +7,6 @@
   Authors: Ethan Coon (coonet@ornl.gov)
 */
 
-#include "Teuchos_LAPACK.hpp"
-#include "Teuchos_SerialDenseMatrix.hpp"
-#include "Teuchos_SerialDenseVector.hpp"
 
 #include "Evaluator.hh"
 #include "Op.hh"
@@ -133,58 +130,6 @@ Richards::AddSourcesToPrecon_(double h)
 }
 
 
-void
-Richards::UpdateVelocity_(const Tag& tag)
-{
-  AMANZI_ASSERT(tag == Tags::NEXT); // what else would this be?
-
-  const Epetra_MultiVector& flux =
-    *S_->Get<CompositeVector>(flux_key_, tag_next_).ViewComponent("face", true);
-
-  S_->GetEvaluator(molar_dens_key_, tag_next_).Update(*S_, name_);
-  const Epetra_MultiVector& nliq_c =
-    *S_->Get<CompositeVector>(molar_dens_key_, tag_next_).ViewComponent("cell", false);
-  Epetra_MultiVector& velocity =
-    *S_->GetW<CompositeVector>(velocity_key_, tag, name_).ViewComponent("cell", true);
-
-  int d(mesh_->getSpaceDimension());
-  AmanziGeometry::Point local_velocity(d);
-
-  Teuchos::LAPACK<int, double> lapack;
-  Teuchos::SerialDenseMatrix<int, double> matrix(d, d);
-  Teuchos::SerialDenseVector<int, double> rhs(d);
-
-  int ncells_owned =
-    mesh_->getNumEntities(AmanziMesh::Entity_kind::CELL, AmanziMesh::Parallel_kind::OWNED);
-  for (int c = 0; c != ncells_owned; ++c) {
-    auto faces = mesh_->getCellFaces(c);
-    int nfaces = faces.size();
-
-    for (int i = 0; i != d; ++i) rhs[i] = 0.0;
-    matrix.putScalar(0.0);
-
-    for (int n = 0; n != nfaces; ++n) { // populate least-square matrix
-      int f = faces[n];
-      const AmanziGeometry::Point& normal = mesh_->getFaceNormal(f);
-      double area = mesh_->getFaceArea(f);
-
-      for (int i = 0; i != d; ++i) {
-        rhs[i] += normal[i] * flux[0][f];
-        matrix(i, i) += normal[i] * normal[i];
-        for (int j = i + 1; j < d; ++j) {
-          matrix(j, i) = matrix(i, j) += normal[i] * normal[j];
-        }
-      }
-    }
-
-    int info;
-    lapack.POSV('U', d, 1, matrix.values(), d, rhs.values(), d, &info);
-
-    for (int i = 0; i != d; ++i) velocity[i][c] = rhs[i] / nliq_c[0][c];
-  }
-
-  changedEvaluatorPrimary(velocity_key_, tag, *S_);
-}
 
 
 // // -------------------------------------------------------------
