@@ -14,12 +14,14 @@ dessicated zone via soil resistance.
 
 .. math::
 
-   E = \frac{E_{potential}}{1 + R_{soil}}
+   E = \frac{E_{potential}}{1 + R_{soil}/R_{air}}
 
 `"evaluator type`" = `"evaporation downregulation, soil resistance`"
 
 .. _evaluator-evaporation-downregulation-soil-resistance:
 .. admonition:: evaluator-evaporation-downregulation-soil-resistance
+
+   - `"air resistance [s m^-1]`" ``[double]`` **1.0** Aerodynamic resistance
 
    DEPENDENCIES:
 
@@ -68,6 +70,7 @@ class EvaporationDownregulationEvaluator : public EvaluatorSecondaryMonotypeCV {
  protected:
   Key rsoil_key_;
   Key pot_evap_key_;
+  double rair_;
 
  private:
   static Utils::RegisteredFactory<Evaluator, EvaporationDownregulationEvaluator> reg_;
