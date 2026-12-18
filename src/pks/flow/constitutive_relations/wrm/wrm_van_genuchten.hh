@@ -31,7 +31,12 @@ van Genuchten's water retention curve.
     END
 
     * `"residual saturation [-]`" ``[double]`` **0.0**
-    * `"smoothing interval width [saturation]`" ``[double]`` **0.0**
+    * `"smoothing interval width [saturation]`" ``[double]`` **0.0** Relative
+      permeability is replaced by a cubic spline on saturation in
+      [1 - width, 1], with zero slope at saturation.
+    * `"saturation smoothing interval [Pa]`" ``[double]`` **0.0** Saturation is
+      replaced by a cubic spline on capillary pressure in [0, interval], with
+      zero slope at saturation.
     * `"Mualem exponent l [-]`" ``[double]`` **0.5**
     * `"Krel function name`" ``[string]`` **Mualem**  `"Mualem`" or `"Burdine`"
 

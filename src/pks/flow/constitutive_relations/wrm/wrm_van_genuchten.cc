@@ -88,7 +88,7 @@ WRMVanGenuchten::d_k_relative(double s)
 double
 WRMVanGenuchten::saturation(double pc)
 {
-  if (pc > pc0_) {
+  if (pc >= pc0_) {
     return std::pow(1.0 + std::pow(alpha_ * pc, n_), -m_) * (1.0 - sr_) + sr_;
   } else if (pc <= 0.) {
     return 1.0;
@@ -104,7 +104,7 @@ WRMVanGenuchten::saturation(double pc)
 double
 WRMVanGenuchten::d_saturation(double pc)
 {
-  if (pc > pc0_) {
+  if (pc >= pc0_) {
     return -m_ * n_ * std::pow(1.0 + std::pow(alpha_ * pc, n_), -m_ - 1.0) *
            std::pow(alpha_ * pc, n_ - 1) * alpha_ * (1.0 - sr_);
   } else if (pc <= 0.) {
