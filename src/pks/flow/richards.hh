@@ -101,6 +101,42 @@ Solves Richards equation:
      - `"arithmetic mean`" Face value is the mean of the neighboring
        cells.  Not a good method.
 
+   * `"upwind flux epsilon`" ``[double]`` For `"upwind with Darcy
+     flux`", the window, in `"upwind flux epsilon units`", below which
+     relative permeability (and its derivative) blends from the upwind value
+     (see `"upwind smoothing method`"), smoothing the switch in upwind
+     direction.  If given, `"upwind flux epsilon units`" must also be given.
+     Defaults to 1 for `"potential difference [Pa]`" and 1e-5 for `"flux`".
+
+   * `"upwind flux epsilon units`" ``[string]`` **potential difference [Pa]**
+     Units of `"upwind flux epsilon`", which may be given alone to select a
+     scheme with its default epsilon.  One of:
+
+     - `"potential difference [Pa]`" The window is on the potential difference
+       across the face, independent of permeability and mesh.  Default
+       epsilon is 1 Pa.
+     - `"flux`" The legacy window, used by earlier versions of ATS, on the
+       flux direction: permeability (times the permeability rescaling) times
+       the potential gradient, integrated over the face.  Its meaning
+       therefore depends on permeability and cell size.  Default epsilon is
+       1e-5, and the derivative of relative permeability uses a window 1e-3
+       times as large.  Inputs from earlier versions that set `"upwind flux
+       epsilon`" should use this to recover their old behavior.
+
+   * `"upwind smoothing method`" ``[string]`` **minimum** For
+     `"upwind with Darcy flux`", what relative permeability blends toward
+     within the `"upwind flux epsilon`" window. One of:
+
+     - `"arithmetic mean`" Blends linearly to the mean of the two cells at
+       zero potential difference.  The face flux is not monotone in the
+       potential difference when flow is toward the cell with relative
+       permeability more than three times that of the upwind cell (e.g.
+       draining onto a water table).
+     - `"minimum`" Blends (by a smoothstep) to the smaller of the two cells at
+       zero potential difference.  The face flux is monotone in the potential
+       difference, and no flux is drawn from a cell with zero relative
+       permeability.
+
    Globalization and other process-based hacks:
 
    * `"modify predictor with consistent faces`" ``[bool]`` **false** In a
@@ -192,6 +228,7 @@ Solves Richards equation:
 #include "wrm_partition.hh"
 #include "BoundaryFunction.hh"
 #include "upwinding.hh"
+#include "upwind_total_flux.hh"
 
 #include "EvaluatorPrimary.hh"
 #include "PDE_DiffusionFactory.hh"
@@ -278,6 +315,13 @@ class Richards : public PK_PhysicalBDF_Default {
   virtual bool UpdatePermeabilityData_(const Tag& tag);
   virtual bool UpdatePermeabilityDerivativeData_(const Tag& tag);
 
+  // -- the flux direction, divided by the two-point transmissibility of each
+  //    face, is the potential difference across the face [Pa]
+  void UpdateFaceTransmissibility_();
+  Operators::UpwindTotalFlux::Smoothing UpwindSmoothing_() const;
+  void NormalizeFluxDirection_(CompositeVector& flux_dir);
+  void ParseUpwindFluxEpsilon_();
+
   virtual void InitializeHydrostatic_(const Tag& tag);
 
   // physical methods
@@ -340,6 +384,10 @@ class Richards : public PK_PhysicalBDF_Default {
   // permeability
   Teuchos::RCP<Operators::Upwinding> upwinding_;
   Teuchos::RCP<Operators::Upwinding> upwinding_deriv_;
+  Teuchos::RCP<CompositeVector> face_trans_;
+  bool normalize_flux_dir_;
+  double upwind_flux_eps_;
+  double upwind_flux_eps_deriv_;
   Teuchos::RCP<Flow::WRMPartition> wrms_;
   bool upwind_from_prev_flux_;
 

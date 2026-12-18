@@ -132,14 +132,19 @@ Preferential::UpdatePermeabilityData_(const Tag& tag)
         S_->GetPtrW<CompositeVector>(flux_dir_key_, tag, name_);
       Teuchos::RCP<const CompositeVector> pres = S_->GetPtr<CompositeVector>(key_, tag);
 
+      bool update_trans = false;
       if ((!deform_key_.empty() &&
            S_->GetEvaluator(deform_key_, tag_next_).Update(*S_, name_ + " flux dir")) ||
-          S_->GetEvaluator(perm_key_, tag_next_).Update(*S_, name_ + " flux dir"))
+          S_->GetEvaluator(perm_key_, tag_next_).Update(*S_, name_ + " flux dir")) {
         face_matrix_diff_->SetTensorCoefficient(
           Teuchos::rcpFromRef(S_->Get<TensorVector>(perm_key_, tag_next_).data));
+        update_trans = true;
+      }
 
       face_matrix_diff_->SetDensity(rho);
       face_matrix_diff_->UpdateMatrices(Teuchos::null, pres.ptr());
+      // after UpdateMatrices, which computes the FV transmissibilities
+      if (update_trans && normalize_flux_dir_) UpdateFaceTransmissibility_();
       //if (!pres->HasComponent("face"))
       face_matrix_diff_->ApplyBCs(true, true, true);
       face_matrix_diff_->UpdateFlux(pres.ptr(), flux_dir.ptr());
@@ -162,6 +167,7 @@ Preferential::UpdatePermeabilityData_(const Tag& tag)
           }
         }
       }
+      if (normalize_flux_dir_) NormalizeFluxDirection_(*flux_dir);
     }
 
     update_perm |= update_dir;
