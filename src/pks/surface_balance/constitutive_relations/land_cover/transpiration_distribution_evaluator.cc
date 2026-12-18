@@ -19,7 +19,7 @@ namespace Relations {
 // Constructor from ParameterList
 TranspirationDistributionEvaluator::TranspirationDistributionEvaluator(
   Teuchos::ParameterList& plist)
-  : EvaluatorSecondaryMonotypeCV(plist)
+  : TranspirationDistributionBaseEvaluator(plist)
 {
   InitializeFromPlist_();
 }
@@ -55,6 +55,7 @@ TranspirationDistributionEvaluator::InitializeFromPlist_()
   // dependency: pressure
   f_wp_key_ = Keys::readKey(plist_, domain_sub_, "plant wilting factor", "plant_wilting_factor");
   dependencies_.insert(KeyTag{ f_wp_key_, tag });
+  differentiable_deps_ = { KeyTag{ f_wp_key_, tag } };
 
   // dependency: rooting_depth_fraction
   f_root_key_ = Keys::readKey(plist_, domain_sub_, "root fraction", "root_fraction");
@@ -150,8 +151,62 @@ TranspirationDistributionEvaluator::EvaluatePartialDerivative_(
   const Tag& wrt_tag,
   const std::vector<CompositeVector*>& result)
 {
-  result[0]->PutScalar(
-    0.); // this would be a nontrivial calculation, as it is technically nonlocal due to rescaling issues?
+  for (auto r : result) r->PutScalar(0.);
+  if (wrt_key != f_wp_key_) return;
+
+  Tag tag = my_keys_.front().second;
+
+  // on the subsurface
+  const Epetra_MultiVector& f_wp =
+    *S.Get<CompositeVector>(f_wp_key_, tag).ViewComponent("cell", false);
+  const Epetra_MultiVector& f_root =
+    *S.Get<CompositeVector>(f_root_key_, tag).ViewComponent("cell", false);
+  const Epetra_MultiVector& cv = *S.Get<CompositeVector>(cv_key_, tag).ViewComponent("cell", false);
+
+  // on the surface
+  const Epetra_MultiVector& potential_trans =
+    *S.Get<CompositeVector>(potential_trans_key_, tag).ViewComponent("cell", false);
+  const Epetra_MultiVector& surf_cv =
+    *S.Get<CompositeVector>(surf_cv_key_, tag).ViewComponent("cell", false);
+  Epetra_MultiVector& result_v = *result[0]->ViewComponent("cell", false);
+
+  auto& subsurf_mesh = *S.GetMesh(domain_sub_);
+  auto& surf_mesh = *S.GetMesh(domain_surf_);
+
+  for (const auto& region_lc : land_cover_) {
+    auto lc_ids = surf_mesh.getSetEntities(
+      region_lc.first, AmanziMesh::Entity_kind::CELL, AmanziMesh::Parallel_kind::OWNED);
+
+    if (TranspirationPeriod_(
+          S.get_time(), region_lc.second.leaf_on_doy, region_lc.second.leaf_off_doy)) {
+      for (int sc : lc_ids) {
+        double column_total = 0.;
+        for (auto c : subsurf_mesh.columns.getCells(sc)) {
+          column_total += f_wp[0][c] * f_root[0][c];
+        }
+
+        if (column_total > 0.) {
+          double coef = potential_trans[0][sc] * surf_cv[0][sc] / column_total;
+          if (limiter_.get()) {
+            // the limiter is held fixed
+            auto column_total_vector = std::vector<double>(1, column_total);
+            coef *= (*limiter_)(column_total_vector);
+          }
+
+          // T_c = coef * w_c * r_c / V_c, (times w_c if limiter_local_),
+          // where coef depends on w_c through the column total
+          for (auto c : subsurf_mesh.columns.getCells(sc)) {
+            double frac = f_wp[0][c] * f_root[0][c] / column_total;
+            if (limiter_local_) {
+              result_v[0][c] = coef * f_root[0][c] * f_wp[0][c] * (2. - frac) / cv[0][c];
+            } else {
+              result_v[0][c] = coef * f_root[0][c] * (1. - frac) / cv[0][c];
+            }
+          }
+        }
+      }
+    }
+  }
 }
 
 

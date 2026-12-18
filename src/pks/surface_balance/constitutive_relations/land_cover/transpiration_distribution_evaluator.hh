@@ -49,6 +49,12 @@ long.  Good choices for those models depend upon the local climate, but may be
 something like Julian day 101 for leaf on and Julian day 254 for leaf off (PRMS
 defaults for US temperate forests).
 
+Derivatives are taken only with respect to the plant wilting factor, and are
+cell-local: :math:`\partial T_i / \partial w_i`, including the dependence of
+the column integral on :math:`w_i`.  The dependence of the other cells in the
+column on :math:`w_i` through that integral, and of the water limiter function
+on it, are neglected.
+
 `"evaluator type`" = `"transpiration distribution, rooting depth`"
 
 .. _evaluator-transpiration-distribution-rooting-depth-spec:
@@ -83,7 +89,7 @@ defaults for US temperate forests).
 #pragma once
 
 #include "Factory.hh"
-#include "EvaluatorSecondaryMonotype.hh"
+#include "transpiration_distribution_base_evaluator.hh"
 #include "LandCover.hh"
 
 namespace Amanzi {
@@ -93,21 +99,11 @@ class Function;
 namespace SurfaceBalance {
 namespace Relations {
 
-class TranspirationDistributionEvaluator : public EvaluatorSecondaryMonotypeCV {
+class TranspirationDistributionEvaluator : public TranspirationDistributionBaseEvaluator {
  public:
   explicit TranspirationDistributionEvaluator(Teuchos::ParameterList& plist);
   TranspirationDistributionEvaluator(const TranspirationDistributionEvaluator& other) = default;
   virtual Teuchos::RCP<Evaluator> Clone() const override;
-
-  virtual bool IsDifferentiableWRT(const State& S,
-                                   const Key& wrt_key,
-                                   const Tag& wrt_tag) const override
-  {
-    // calculate of derivatives of this is a tricky thing to do, with
-    // non-cell-local terms due to rescaling.  Just turn off derivatives
-    // instead.
-    return false;
-  }
 
  protected:
   // Required methods from EvaluatorSecondaryMonotypeCV
