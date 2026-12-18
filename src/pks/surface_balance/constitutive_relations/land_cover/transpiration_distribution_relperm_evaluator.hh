@@ -103,7 +103,7 @@ is neglected.
 #pragma once
 
 #include "Factory.hh"
-#include "EvaluatorSecondaryMonotype.hh"
+#include "transpiration_distribution_base_evaluator.hh"
 #include "LandCover.hh"
 
 namespace Amanzi {
@@ -160,18 +160,12 @@ struct SoilPlantFluxFunctor {
 };
 
 
-class TranspirationDistributionRelPermEvaluator : public EvaluatorSecondaryMonotypeCV {
+class TranspirationDistributionRelPermEvaluator : public TranspirationDistributionBaseEvaluator {
  public:
   explicit TranspirationDistributionRelPermEvaluator(Teuchos::ParameterList& plist);
   TranspirationDistributionRelPermEvaluator(
     const TranspirationDistributionRelPermEvaluator& other) = default;
   virtual Teuchos::RCP<Evaluator> Clone() const override;
-
-  // Derivatives are taken only through soil capillary pressure and soil
-  // relative permeability.
-  virtual bool IsDifferentiableWRT(const State& S,
-                                   const Key& wrt_key,
-                                   const Tag& wrt_tag) const override;
 
  protected:
   // Required methods from EvaluatorSecondaryMonotypeCV
@@ -180,12 +174,6 @@ class TranspirationDistributionRelPermEvaluator : public EvaluatorSecondaryMonot
                                           const Key& wrt_key,
                                           const Tag& wrt_tag,
                                           const std::vector<CompositeVector*>& result) override;
-
-  // The default chain rule assumes all of my_keys share a structure, but
-  // transpiration is on the subsurface and plant capillary pressure on the
-  // surface.  Only transpiration is differentiated; the plant capillary
-  // pressure is held fixed, so its derivative is zero.
-  virtual void UpdateDerivative_(State& S, const Key& wrt_key, const Tag& wrt_tag) override;
 
   // need a custom EnsureCompatibility as some vectors cross meshes.
   virtual void EnsureCompatibility_ToDeps_(State& S) override;
