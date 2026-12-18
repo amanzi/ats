@@ -139,7 +139,9 @@ struct SoilPlantFluxFunctor {
   // capillary pressure (wrt_pc = true) or relative permeability (wrt_pc =
   // false), holding the plant capillary pressure fixed
   double computeSoilPlantFluxDerivative(double root_pc, AmanziMesh::Entity_ID c, bool wrt_pc) const;
-  void computeSoilPlantFluxDerivatives(double plant_pc, bool wrt_pc, Epetra_MultiVector& dtrans) const;
+  void computeSoilPlantFluxDerivatives(double plant_pc,
+                                       bool wrt_pc,
+                                       Epetra_MultiVector& dtrans) const;
 
   const LandCover& lc;
   const Epetra_MultiVector& soil_pc;
@@ -178,6 +180,12 @@ class TranspirationDistributionRelPermEvaluator : public EvaluatorSecondaryMonot
                                           const Key& wrt_key,
                                           const Tag& wrt_tag,
                                           const std::vector<CompositeVector*>& result) override;
+
+  // The default chain rule assumes all of my_keys share a structure, but
+  // transpiration is on the subsurface and plant capillary pressure on the
+  // surface.  Only transpiration is differentiated; the plant capillary
+  // pressure is held fixed, so its derivative is zero.
+  virtual void UpdateDerivative_(State& S, const Key& wrt_key, const Tag& wrt_tag) override;
 
   // need a custom EnsureCompatibility as some vectors cross meshes.
   virtual void EnsureCompatibility_ToDeps_(State& S) override;

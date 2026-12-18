@@ -398,6 +398,51 @@ TranspirationDistributionRelPermEvaluator::EvaluatePartialDerivative_(
 }
 
 
+void
+TranspirationDistributionRelPermEvaluator::UpdateDerivative_(State& S,
+                                                             const Key& wrt_key,
+                                                             const Tag& wrt_tag)
+{
+  std::vector<CompositeVector*> results(my_keys_.size());
+  for (int i = 0; i != my_keys_.size(); ++i) {
+    results[i] = &S.GetDerivativeW<CompositeVector>(
+      my_keys_[i].first, my_keys_[i].second, wrt_key, wrt_tag, my_keys_[i].first);
+    results[i]->PutScalarMasterAndGhosted(0.);
+  }
+
+  // if provides key, then the result is 1
+  if (ProvidesKey(wrt_key, wrt_tag)) {
+    auto keytag = std::make_pair(wrt_key, wrt_tag);
+    int i = std::find(my_keys_.begin(), my_keys_.end(), keytag) - my_keys_.begin();
+    results[i]->PutScalar(1.);
+    return;
+  }
+
+  // dF/dx = sum_(deps) partial F / partial dep * ddep/dx + partial F / partial x,
+  // for transpiration (my_keys_[0]) only, and only through the subsurface
+  // dependencies it is differentiated with respect to (the others, some on
+  // the surface, are held fixed)
+  std::vector<CompositeVector> tmp_data;
+  std::vector<CompositeVector*> tmp(my_keys_.size());
+  for (int i = 0; i != my_keys_.size(); ++i) tmp_data.emplace_back(*results[i]);
+  for (int i = 0; i != my_keys_.size(); ++i) tmp[i] = &tmp_data[i];
+
+  Tag tag = my_keys_.front().second;
+  for (const auto& dep : { KeyTag{ soil_pc_key_, tag }, KeyTag{ soil_kr_key_, tag } }) {
+    if (wrt_key == dep.first && wrt_tag == dep.second) {
+      EvaluatePartialDerivative_(S, wrt_key, wrt_tag, tmp);
+      results[0]->Update(1., *tmp[0], 1.);
+
+    } else if (!S.GetEvaluator(dep.first, dep.second).ProvidesKey(wrt_key, wrt_tag) &&
+               S.GetEvaluator(dep.first, dep.second).IsDifferentiableWRT(S, wrt_key, wrt_tag)) {
+      const auto& ddep = S.GetDerivative<CompositeVector>(dep.first, dep.second, wrt_key, wrt_tag);
+      EvaluatePartialDerivative_(S, dep.first, dep.second, tmp);
+      results[0]->Multiply(1., ddep, *tmp[0], 1.);
+    }
+  }
+}
+
+
 bool
 TranspirationDistributionRelPermEvaluator::IsDifferentiableWRT(const State& S,
                                                                const Key& wrt_key,
