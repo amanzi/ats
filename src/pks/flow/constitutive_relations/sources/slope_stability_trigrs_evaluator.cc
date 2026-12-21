@@ -45,7 +45,7 @@ SlopeStabilityTrigrsEvaluator::InitializeFromPlist_()
   Tag tag = my_keys_.front().second;
 
   internal_friction_key_ = Keys::readKey(plist_, domain_sub_,
-    "effective internal friction", "effective_internal_friction");
+    "effective internal friction angle", "effective_internal_friction_angle");
   dependencies_.insert(KeyTag{ internal_friction_key_, tag });
 
   soil_cohesion_key_ = Keys::readKey(plist_, domain_sub_,
