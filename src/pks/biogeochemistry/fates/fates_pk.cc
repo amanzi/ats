@@ -409,8 +409,8 @@ FATES_PK::AdvanceStep(double t_old, double t_new, bool reinit)
   bool run_photo = false;
   bool run_veg_dym = false;
 
-  if (fabs(t_new - (t_photosynthesis_ + dt_photosynthesis_) ) < 1e-12 * t_new) run_photo = true;
-  if (fabs(t_new - (t_site_dym_ + dt_site_dym_) ) < 1e-12 * t_new) run_veg_dym = true;
+  if (fabs(t_new - (t_photosynthesis_ + dt_photosynthesis_) ) < 1e-12 * fabs(t_new)) run_photo = true;
+  if (fabs(t_new - (t_site_dym_ + dt_site_dym_) ) < 1e-12 * fabs(t_new)) run_veg_dym = true;
 
 
   if (run_photo) {

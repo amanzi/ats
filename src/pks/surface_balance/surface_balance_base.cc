@@ -220,7 +220,7 @@ void
 SurfaceBalanceBase::UpdatePreconditioner(double t, Teuchos::RCP<const TreeVector> up, double h)
 {
   // update state with the solution up.
-  AMANZI_ASSERT(std::abs(S_->get_time(tag_next_) - t) <= 1.e-4 * t);
+  AMANZI_ASSERT(std::abs(S_->get_time(tag_next_) - t) <= 1.e-4 * std::abs(t));
   PK_Physical_Default::Solution_to_State(*up, tag_next_);
 
   if (conserved_quantity_) {
