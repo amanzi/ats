@@ -35,74 +35,21 @@ class SlopeStabilityTrigrsModel {
 
   double SlopeStabilityByTrigrs(double phiprm, double sigma,
                                 double cprm, double pressure,
-                                double sat, double rhos,
-                                double depth, double gravity,
-                                double porosity, double rhow) const
+                                double sat, double rho_sumabove,
+                                double gravity) const
   {
     // phiprm, sigma: rad; pressure: relative pressure
     if (sigma < sigma_min_) return stability_max_;
     double dry_ss = std::tan(phiprm) / std::tan(sigma);
     double numerator = cprm - Kappa_(sat) * pressure * std::tan(phiprm);
-    double rho_bulk = BulkDensity_(rhos, porosity, rhow, sat);
-    return dry_ss + numerator / (rho_bulk * Denom_(sigma, depth, gravity));
-  }
-
-
-  double DSlopeStabilityByTrigrsDpressure(double phiprm, double sigma,
-                                          double sat, double rhos,
-                                          double depth, double gravity,
-                                          double porosity, double rhow) const
-  {
-    if (sigma < sigma_min_) return 0.;
-    double rho_bulk = BulkDensity_(rhos, porosity, rhow, sat);
-    return -Kappa_(sat) * std::tan(phiprm) / (rho_bulk * Denom_(sigma, depth, gravity));
-  }
-
-
-  double DSlopeStabilityByTrigrsDSat(double phiprm, double sigma,
-                                     double cprm, double pressure, 
-                                     double sat, double rhos,
-                                     double depth, double gravity,
-                                     double porosity, double rhow) const
-  {
-    if (sigma < sigma_min_) return 0.;
-
-    double rho_bulk = BulkDensity_(rhos, porosity, rhow, sat);
-    double coeff = -1. / std::pow(rho_bulk, 2.) / Denom_(sigma, depth, gravity);
-    double rest0 = cprm * rhow * porosity;
-    if (sat <= sr_) return coeff * rest0;
-
-    double rest1 = BulkDensity_(rhos, porosity, rhow, sr_) * pressure * std::tan(phiprm) / (1. - sr_);
-    return coeff * (rest0 + rest1);
-  }
-
-
-  double DSlopeStabilityByTrigrsDPorosity(double phiprm, double sigma,
-                                          double cprm, double pressure, 
-                                          double sat, double rhos,
-                                          double depth, double gravity,
-                                          double porosity, double rhow) const
-
-  {
-    if (sigma < sigma_min_) return 0.;
-
-    double rho_bulk = BulkDensity_(rhos, porosity, rhow, sat);
-    double coeff = (rhos - rhow * sat) / std::pow(rho_bulk, 2.) / Denom_(sigma, depth, gravity);
-    double rest = cprm - Kappa_(sat) * pressure * std::tan(phiprm);
-    return coeff * rest;
+    return dry_ss + numerator / (rho_sumabove * Denom_(sigma, gravity));
   }
 
 
  protected:
-  double BulkDensity_(double rhos, double porosity, double rhow, double sat) const 
+  double Denom_(double sigma, double gravity) const
   {
-    return rhos * (1. - porosity) + rhow * porosity * sat;
-  }
-
-  double Denom_(double sigma, double depth, double gravity) const
-  {
-    AMANZI_ASSERT(depth > 0.);
-    return gravity * depth * std::sin(sigma) * std::cos(sigma);
+    return gravity * std::sin(sigma) * std::cos(sigma);
   }
 
   double Kappa_(double sat) const

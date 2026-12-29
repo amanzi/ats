@@ -45,11 +45,10 @@ SlopeStabilityTrigrsEvaluator::InitializeFromPlist_()
   Tag tag = my_keys_.front().second;
 
   internal_friction_key_ = Keys::readKey(plist_, domain_sub_,
-    "effective internal friction angle", "effective_internal_friction_angle");
+    "internal friction angle", "internal_friction_angle");
   dependencies_.insert(KeyTag{ internal_friction_key_, tag });
 
-  soil_cohesion_key_ = Keys::readKey(plist_, domain_sub_,
-    "effective soil cohesion", "effective_soil_cohesion");
+  soil_cohesion_key_ = Keys::readKey(plist_, domain_sub_, "soil cohesion", "soil_cohesion");
   dependencies_.insert(KeyTag{ soil_cohesion_key_, tag });
 
   pressure_key_ = Keys::readKey(plist_, domain_sub_, "pressure", "pressure");
@@ -58,20 +57,19 @@ SlopeStabilityTrigrsEvaluator::InitializeFromPlist_()
   sat_key_ = Keys::readKey(plist_, domain_sub_, "saturation", "saturation_liquid");
   dependencies_.insert(KeyTag{ sat_key_, tag });
 
-  depth_key_ = Keys::readKey(plist_, domain_sub_, "depth", "depth");
-  dependencies_.insert(KeyTag{ depth_key_, tag });
-
   rho_r_key_ = Keys::readKey(plist_, domain_sub_, "density rock", "density_rock");
   dependencies_.insert(KeyTag{ rho_r_key_, tag });
 
   poro_key_ = Keys::readKey(plist_, domain_sub_, "porosity", "porosity");
   dependencies_.insert(KeyTag{ poro_key_, tag });
 
-  rhow_key_ = Keys::readKey(plist_, domain_sub_, "mass density", "mass_density_liquid");
+  rhow_key_ = Keys::readKey(plist_, domain_sub_, "mass density liquid", "mass_density_liquid");
   dependencies_.insert(KeyTag{ rhow_key_, tag });
 
   slope_key_ = Keys::readKey(plist_, domain_surf_, "slope", "slope_magnitude");
   dependencies_.insert(KeyTag{ slope_key_, tag });
+
+  allow_negative_suction_ = plist_.get<bool>("allow negative soil suction", false);
 }
 
 
@@ -94,8 +92,6 @@ SlopeStabilityTrigrsEvaluator::Evaluate_(const State& S,
     *S.Get<CompositeVector>(pressure_key_, tag).ViewComponent("cell", false);
   const Epetra_MultiVector& sat_v =
     *S.Get<CompositeVector>(sat_key_, tag).ViewComponent("cell", false);
-  const Epetra_MultiVector& depth_v =
-    *S.Get<CompositeVector>(depth_key_, tag).ViewComponent("cell", false);
   const Epetra_MultiVector& rho_r_v =
     *S.Get<CompositeVector>(rho_r_key_, tag).ViewComponent("cell", false);
   const Epetra_MultiVector& poro_v =
@@ -114,14 +110,22 @@ SlopeStabilityTrigrsEvaluator::Evaluate_(const State& S,
   for (int col = 0; col != mesh.columns.num_columns_owned; ++col) {
     double sigma = std::atan(slope_v[0][col]); // convert to rad
     const auto& col_cells = mesh.columns.getCells(col);
+    const auto& col_faces = mesh.columns.getFaces(col);
+    double rho_sum_above = 0.;
     for (int i = 0; i != col_cells.size(); ++i) {
       AmanziMesh::Entity_ID c = col_cells[i];
+      double dz =
+        mesh.getFaceCentroid(col_faces[i])[2] - mesh.getFaceCentroid(col_faces[i + 1])[2];
+      double rho_i = BulkDensity_(rho_r_v[0][c], poro_v[0][c], rhow_v[0][c], sat_v[0][c]);
+      double rho_current = rho_sum_above + rho_i * dz / 2.;
       int region = (*models_->first)[c];
       const auto& model = *models_->second[region];
+      double pres_val = allow_negative_suction_ ? pressure_v[0][c] - p_atm :
+        std::max(pressure_v[0][c] - p_atm, 0.);
       result_v[0][c] = model.SlopeStabilityByTrigrs(
         internal_friction_v[0][c], sigma, soil_cohesion_v[0][c],
-        pressure_v[0][c] - p_atm, sat_v[0][c], rho_r_v[0][c],
-        depth_v[0][c], gravity, poro_v[0][c], rhow_v[0][c]);
+        pres_val, sat_v[0][c], rho_current, gravity);
+      rho_sum_above += rho_i * dz;
     }
   }
 }
@@ -134,83 +138,7 @@ SlopeStabilityTrigrsEvaluator::EvaluatePartialDerivative_(
   const Tag& wrt_tag,
   const std::vector<CompositeVector*>& result)
 {
-  Tag tag = my_keys_.front().second;
-  // Initialize the MeshPartition
-  if (!models_->first->initialized()) {
-    models_->first->Initialize(result[0]->Mesh(), -1);
-    models_->first->Verify();
-  }
-
-  const Epetra_MultiVector& internal_friction_v =
-    *S.Get<CompositeVector>(internal_friction_key_, tag).ViewComponent("cell", false);
-  const Epetra_MultiVector& soil_cohesion_v =
-    *S.Get<CompositeVector>(soil_cohesion_key_, tag).ViewComponent("cell", false);
-  const Epetra_MultiVector& pressure_v =
-    *S.Get<CompositeVector>(pressure_key_, tag).ViewComponent("cell", false);
-  const Epetra_MultiVector& sat_v =
-    *S.Get<CompositeVector>(sat_key_, tag).ViewComponent("cell", false);
-  const Epetra_MultiVector& depth_v =
-    *S.Get<CompositeVector>(depth_key_, tag).ViewComponent("cell", false);
-  const Epetra_MultiVector& rho_r_v =
-    *S.Get<CompositeVector>(rho_r_key_, tag).ViewComponent("cell", false);
-  const Epetra_MultiVector& poro_v =
-    *S.Get<CompositeVector>(poro_key_, tag).ViewComponent("cell", false);
-  const Epetra_MultiVector& rhow_v =
-    *S.Get<CompositeVector>(rhow_key_, tag).ViewComponent("cell", false);
-  const Epetra_MultiVector& slope_v =
-    *S.Get<CompositeVector>(slope_key_, tag).ViewComponent("cell", false);
-  Epetra_MultiVector& result_v = *result[0]->ViewComponent("cell", false);
-
-  double p_atm = S.Get<double>("atmospheric_pressure", Tags::DEFAULT);
-  double gravity = -(S.Get<AmanziGeometry::Point>("gravity", Tags::DEFAULT))[2];
-
-  const AmanziMesh::Mesh& mesh = *result[0]->Mesh();
-
-  if (wrt_key == pressure_key_) {
-    for (int col = 0; col != mesh.columns.num_columns_owned; ++col) {
-      double sigma = std::atan(slope_v[0][col]); // convert to rad
-      const auto& col_cells = mesh.columns.getCells(col);
-      for (int i = 0; i != col_cells.size(); ++i) {
-        AmanziMesh::Entity_ID c = col_cells[i];
-        int region = (*models_->first)[c];
-        const auto& model = *models_->second[region];
-        result_v[0][c] = model.DSlopeStabilityByTrigrsDpressure(
-          internal_friction_v[0][c], sigma, sat_v[0][c],
-          rho_r_v[0][c], depth_v[0][c], gravity, 
-          poro_v[0][c], rhow_v[0][c]);
-      }
-    }
-  } else if (wrt_key == sat_key_) {
-    for (int col = 0; col != mesh.columns.num_columns_owned; ++col) {
-      double sigma = std::atan(slope_v[0][col]); // convert to rad
-      const auto& col_cells = mesh.columns.getCells(col);
-      for (int i = 0; i != col_cells.size(); ++i) {
-        AmanziMesh::Entity_ID c = col_cells[i];
-        int region = (*models_->first)[c];
-        const auto& model = *models_->second[region];
-        result_v[0][c] = model.DSlopeStabilityByTrigrsDSat(
-          internal_friction_v[0][c], sigma, soil_cohesion_v[0][c],
-          pressure_v[0][c] - p_atm, sat_v[0][c], rho_r_v[0][c],
-          depth_v[0][c], gravity, poro_v[0][c], rhow_v[0][c]);
-      }
-    }
-  } else if (wrt_key == poro_key_) {
-    for (int col = 0; col != mesh.columns.num_columns_owned; ++col) {
-      double sigma = std::atan(slope_v[0][col]); // convert to rad
-      const auto& col_cells = mesh.columns.getCells(col);
-      for (int i = 0; i != col_cells.size(); ++i) {
-        AmanziMesh::Entity_ID c = col_cells[i];
-        int region = (*models_->first)[c];
-        const auto& model = *models_->second[region];
-        result_v[0][c] = model.DSlopeStabilityByTrigrsDPorosity(
-          internal_friction_v[0][c], sigma, soil_cohesion_v[0][c],
-          pressure_v[0][c] - p_atm, sat_v[0][c], rho_r_v[0][c],
-          depth_v[0][c], gravity, poro_v[0][c], rhow_v[0][c]);
-      }
-    }
-  } else {
-    AMANZI_ASSERT(0);
-  }
+  AMANZI_ASSERT(0);
 }
 
 

@@ -14,21 +14,22 @@ TRIGRS, referred to Baum et al. (2008).
 .. math::
 
    FS = \frac{\tan \varphi'}{\tan \sigma}
-      + \frac{c' - \chi (p - p_{atm}) \tan \varphi'}{\rho_{bulk} g d \sin \sigma \cos \sigma}
+      + \frac{c' - \chi (p - p_{atm}) \tan \varphi'}{W g \sin \sigma \cos \sigma}
 
+   W_i = \sum_{j<i} \rho_{bulk,j} \Delta z_j + \frac{1}{2} \rho_{bulk,i} \Delta z_i
    \chi = \frac{s_l - s_r}{1 - s_r}
-   \rho_{bulk} = \rho_s (1 - \phi) + \rho_{liq} \phi * s_l
+   \rho_{bulk} = \rho_s (1 - \phi) + \rho_{liq} \phi s_l
 
-- :math:`\varphi'` effective internal friction angle ``[rad]``
+- :math:`W` overburden mass ``[kg m^-2]``
+- :math:`\Delta z` cell thickness ``[m]``
+- :math:`\varphi'` internal friction angle ``[rad]``
 - :math:`\sigma` slope angle ``[rad]``
-- :math:`c'` effective soil cohesion ``[Pa]``
+- :math:`c'` soil cohesion ``[Pa]``
 - :math:`p` pressure ``[Pa]``, :math:`p_{atm}` atmospheric pressure ``[Pa]``
 - :math:`s_l` liquid saturation ``[-]``, :math:`s_r` residual saturation ``[-]``
 - :math:`\rho_s` soil grain density ``[kg m^-3]``
 - :math:`\phi` porosity ``[-]``
 - :math:`\rho_{liq}` liquid density ``[kg m^-3]``
-- :math:`d` depth of cells ``[m]``
-
 
 `"evaluator type`" = `"slope stability, TRIGRS`"
 
@@ -45,13 +46,15 @@ TRIGRS, referred to Baum et al. (2008).
      - `"maximum slope stability [-]`" ``[double]`` **1e10** Factor of safety
        value assigned to flat cells.
 
+   * `"allow negative soil suction`" ``[bool]`` **false** If false, p - p_atm
+     is capped at 0.
+
    KEYS:
 
-   - `"effective internal friction`" **DOMAIN-effective_internal_friction** :math:`\phi'`
-   - `"effective soil cohesion`" **DOMAIN-effective_soil_cohesion** :math:`c'`
+   - `"internal friction angle`" **DOMAIN-internal_friction_angle** :math:`\varphi'`
+   - `"soil cohesion`" **DOMAIN-soil_cohesion** :math:`c'`
    - `"pressure`"
    - `"saturation`"
-   - `"depth`"
    - `"density rock`"
    - `"mass density liquid`"
    - `"porosity`"
@@ -104,6 +107,13 @@ class SlopeStabilityTrigrsEvaluator : public EvaluatorSecondaryMonotypeCV {
   SlopeStabilityTrigrsEvaluator(const SlopeStabilityTrigrsEvaluator& other) = default;
   Teuchos::RCP<Evaluator> Clone() const override;
 
+  virtual bool IsDifferentiableWRT(const State& S,
+                                   const Key& wrt_key,
+                                   const Tag& wrt_tag) const override
+  {
+    return false;
+  }
+
  protected:
   void InitializeFromPlist_();
   // Required methods from EvaluatorSecondaryMonotypeCV
@@ -112,8 +122,12 @@ class SlopeStabilityTrigrsEvaluator : public EvaluatorSecondaryMonotypeCV {
                                           const Key& wrt_key,
                                           const Tag& wrt_tag,
                                           const std::vector<CompositeVector*>& result) override;
-
   virtual void EnsureCompatibility_ToDeps_(State& S) override;
+
+  double BulkDensity_(double rhos, double porosity, double rhow, double sat) const
+  {
+    return rhos * (1. - porosity) + rhow * porosity * sat;
+  }
 
  protected:
   Key domain_sub_, domain_surf_;
@@ -121,11 +135,11 @@ class SlopeStabilityTrigrsEvaluator : public EvaluatorSecondaryMonotypeCV {
   Key soil_cohesion_key_;
   Key pressure_key_;
   Key sat_key_;
-  Key depth_key_;
   Key rho_r_key_;
   Key poro_key_;
   Key rhow_key_;
   Key slope_key_;
+  bool allow_negative_suction_;
 
   Teuchos::RCP<SlopeStabilityTrigrsModelPartition> models_;
 

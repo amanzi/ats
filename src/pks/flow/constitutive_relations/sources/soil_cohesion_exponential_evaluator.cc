@@ -42,8 +42,12 @@ SoilCohesionExponentialEvaluator::InitializeFromPlist_()
   depth_key_ = Keys::readKey(plist_, domain_sub, "depth", "depth");
   dependencies_.insert(KeyTag{ depth_key_, tag });
 
-  c0_ = plist_.get<double>("cohesion at surface [Pa]");
-  j_ = plist_.get<double>("cohesion decay rate [m^-1]");
+  cohesion_ref_key_ = Keys::readKey(plist_, domain_sub, "cohesion reference", "cohesion_reference");
+  dependencies_.insert(KeyTag{ cohesion_ref_key_, tag });
+
+  cohesion_decay_key_ = Keys::readKey(plist_, domain_sub,
+    "cohesion decay rate", "cohesion_decay_rate");
+  dependencies_.insert(KeyTag{ cohesion_decay_key_, tag });
 }
 
 
@@ -54,10 +58,14 @@ SoilCohesionExponentialEvaluator::Evaluate_(const State& S,
   Tag tag = my_keys_.front().second;
   const Epetra_MultiVector& depth_v =
     *S.Get<CompositeVector>(depth_key_, tag).ViewComponent("cell", false);
+  const Epetra_MultiVector& cohesion_ref_v =
+    *S.Get<CompositeVector>(cohesion_ref_key_, tag).ViewComponent("cell", false);
+  const Epetra_MultiVector& cohesion_decay_v =
+    *S.Get<CompositeVector>(cohesion_decay_key_, tag).ViewComponent("cell", false);
   Epetra_MultiVector& result_v = *result[0]->ViewComponent("cell", false);
 
   for (int c = 0; c != result_v.MyLength(); ++c) {
-    result_v[0][c] = c0_ * std::exp(-j_ * depth_v[0][c]);
+    result_v[0][c] = cohesion_ref_v[0][c] * std::exp(-cohesion_decay_v[0][c] * depth_v[0][c]);
   }
 }
 

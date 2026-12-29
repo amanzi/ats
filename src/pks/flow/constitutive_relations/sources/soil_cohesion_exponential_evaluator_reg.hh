@@ -14,7 +14,7 @@ namespace Flow {
 
 // registry of method
 Utils::RegisteredFactory<Evaluator, SoilCohesionExponentialEvaluator>
-  SoilCohesionExponentialEvaluator::fac_("effective soil cohesion, exponential decay");
+  SoilCohesionExponentialEvaluator::fac_("soil cohesion, exponential decay");
 
 } // namespace Flow
 } // namespace Amanzi

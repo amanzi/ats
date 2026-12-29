@@ -12,32 +12,29 @@ Calculate soil cohesion with exponential decay along depth.
 
 .. math::
 
-   c' = c0 \exp(-j z)
+   c' = c_0 \exp(-j z)
 
-- :math:`c0` cohesion at zero soil thickness ``[Pa]``
+- :math:`c_0` cohesion reference at surface ``[Pa]``
 - :math:`j` decay rate ``[m^-1]``
 - :math:`z` depth below surface ``[m]``
 
-`"evaluator type`" = `"effective soil cohesion, exponential decay`"
+`"evaluator type`" = `"soil cohesion, exponential decay`"
 
 .. _evaluator-soil-cohesion-exponential-spec:
 .. admonition:: evaluator-soil-cohesion-exponential-spec
 
-   * `"cohesion at surface [Pa]`" ``[double]``
-   * `"cohesion decay rate [m^-1]`" ``[double]``
-
    KEYS:
 
    - `"depth`"
+   - `"cohesion reference`" **DOMAIN-cohesion_reference** ``[Pa]``
+   - `"cohesion decay rate`" **DOMAIN-cohesion_decay_rate** ``[m^-1]``
 
 Example:
 
 .. code-block:: xml
 
-  <ParameterList name="effective_soil_cohesion" type="ParameterList">
-    <Parameter name="evaluator type" type="string" value="effective soil cohesion, exponential decay" />
-    <Parameter name="cohesion at surface [Pa]" type="double" value="21666.0" />
-    <Parameter name="cohesion decay rate [m^-1]" type="double" value="4.96" />
+  <ParameterList name="soil_cohesion" type="ParameterList">
+    <Parameter name="evaluator type" type="string" value="soil cohesion, exponential decay" />
   </ParameterList>
 
 */
@@ -77,7 +74,8 @@ class SoilCohesionExponentialEvaluator : public EvaluatorSecondaryMonotypeCV {
 
  protected:
   Key depth_key_;
-  double c0_, j_;
+  Key cohesion_ref_key_;
+  Key cohesion_decay_key_;
 
  private:
   static Utils::RegisteredFactory<Evaluator, SoilCohesionExponentialEvaluator> fac_;
