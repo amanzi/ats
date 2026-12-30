@@ -142,9 +142,9 @@ Preferential::UpdatePermeabilityData_(const Tag& tag)
       }
 
       face_matrix_diff_->SetDensity(rho);
-      face_matrix_diff_->UpdateMatrices(Teuchos::null, pres.ptr());
-      // after UpdateMatrices, which computes the FV transmissibilities
+      // requires the tensor coefficient and density
       if (update_trans && normalize_flux_dir_) UpdateFaceTransmissibility_();
+      face_matrix_diff_->UpdateMatrices(Teuchos::null, pres.ptr());
       //if (!pres->HasComponent("face"))
       face_matrix_diff_->ApplyBCs(true, true, true);
       face_matrix_diff_->UpdateFlux(pres.ptr(), flux_dir.ptr());

@@ -228,7 +228,6 @@ Solves Richards equation:
 #include "wrm_partition.hh"
 #include "BoundaryFunction.hh"
 #include "upwinding.hh"
-#include "upwind_total_flux.hh"
 
 #include "EvaluatorPrimary.hh"
 #include "PDE_DiffusionFactory.hh"
@@ -318,7 +317,6 @@ class Richards : public PK_PhysicalBDF_Default {
   // -- the flux direction, divided by the two-point transmissibility of each
   //    face, is the potential difference across the face [Pa]
   void UpdateFaceTransmissibility_();
-  Operators::UpwindTotalFlux::Smoothing UpwindSmoothing_() const;
   void NormalizeFluxDirection_(CompositeVector& flux_dir);
   void ParseUpwindFluxEpsilon_();
 

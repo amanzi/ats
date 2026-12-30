@@ -17,6 +17,7 @@
 #ifndef AMANZI_UPWINDING_TOTALFLUX_SCHEME_
 #define AMANZI_UPWINDING_TOTALFLUX_SCHEME_
 
+#include "Teuchos_ParameterList.hpp"
 #include "Tag.hh"
 #include "upwinding.hh"
 
@@ -50,6 +51,17 @@ class UpwindTotalFlux : public Upwinding {
                   Smoothing smoothing = Smoothing::ARITHMETIC_MEAN,
                   const std::string& ordering_key = "");
 
+  // As above, reading the smoothing from plist:
+  //
+  // * `"upwind smoothing method`" ``[string]`` **minimum** One of
+  //   `"arithmetic mean`" or `"minimum`", see Smoothing.
+  UpwindTotalFlux(const std::string& pkname,
+                  const Tag& tag,
+                  const std::string& flux,
+                  double flux_epsilon,
+                  Teuchos::ParameterList& plist,
+                  const std::string& ordering_key = "");
+
   virtual void Update(const CompositeVector& data,
                       CompositeVector& uw_data,
                       const State& S,
@@ -79,6 +91,9 @@ class UpwindTotalFlux : public Upwinding {
     std::vector<Teuchos::RCP<Teuchos::SerialDenseMatrix<int, double>>>* Jpp_faces) const override;
 
   virtual std::string CoefficientLocation() const override { return "upwind: face"; }
+
+ private:
+  static Smoothing ParseSmoothing_(Teuchos::ParameterList& plist, const std::string& pkname);
 
  private:
   std::string pkname_;

@@ -21,6 +21,7 @@
 #include "VerboseObject.hh"
 #include "upwind_total_flux.hh"
 #include "Epetra_IntVector.h"
+#include "errors.hh"
 
 namespace Amanzi {
 namespace Operators {
@@ -37,6 +38,33 @@ UpwindTotalFlux::UpwindTotalFlux(const std::string& pkname,
     flux_eps_(flux_eps),
     smoothing_(smoothing),
     ordering_key_(ordering_key) {};
+
+
+UpwindTotalFlux::UpwindTotalFlux(const std::string& pkname,
+                                 const Tag& tag,
+                                 const std::string& flux,
+                                 double flux_eps,
+                                 Teuchos::ParameterList& plist,
+                                 const std::string& ordering_key)
+  : UpwindTotalFlux(pkname, tag, flux, flux_eps, ParseSmoothing_(plist, pkname), ordering_key)
+{}
+
+
+UpwindTotalFlux::Smoothing
+UpwindTotalFlux::ParseSmoothing_(Teuchos::ParameterList& plist, const std::string& pkname)
+{
+  std::string smoothing = plist.get<std::string>("upwind smoothing method", "minimum");
+  if (smoothing == "arithmetic mean") {
+    return Smoothing::ARITHMETIC_MEAN;
+  } else if (smoothing == "minimum") {
+    return Smoothing::MINIMUM;
+  }
+  Errors::Message msg;
+  msg << "\"" << pkname << "\": invalid \"upwind smoothing method\" \"" << smoothing
+      << "\", valid are \"arithmetic mean\" or \"minimum\"";
+  Exceptions::amanzi_throw(msg);
+  return Smoothing::ARITHMETIC_MEAN;
+}
 
 
 void

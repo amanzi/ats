@@ -30,7 +30,6 @@
 #include "BoundaryFlux.hh"
 #include "PK_Helpers.hh"
 #include "TensorVector.hh"
-#include "PDE_DiffusionMFD.hh"
 
 #include "richards.hh"
 
@@ -242,7 +241,7 @@ Richards::SetupRichardsFlow_()
     Krel_method_ = Operators::UPWIND_METHOD_CENTERED;
   } else if (method_name == "upwind with Darcy flux") {
     upwinding_ = Teuchos::rcp(new Operators::UpwindTotalFlux(
-      name_, tag_next_, flux_dir_key_, upwind_flux_eps_, UpwindSmoothing_()));
+      name_, tag_next_, flux_dir_key_, upwind_flux_eps_, *plist_));
     Krel_method_ = Operators::UPWIND_METHOD_TOTAL_FLUX;
   } else if (method_name == "arithmetic mean") {
     upwinding_ = Teuchos::rcp(new Operators::UpwindArithmeticMean(name_, tag_next_));
@@ -335,7 +334,7 @@ Richards::SetupRichardsFlow_()
       // same smoothing as the upwinded rel perm, choosing the smaller cell by
       // rel perm rather than by its derivative
       upwinding_deriv_ = Teuchos::rcp(new Operators::UpwindTotalFlux(
-        name_, tag_next_, flux_dir_key_, upwind_flux_eps_deriv_, UpwindSmoothing_(), coef_key_));
+        name_, tag_next_, flux_dir_key_, upwind_flux_eps_deriv_, *plist_, coef_key_));
     } else {
       // FV -- no upwinding of derivative
       duw_coef_key_ = std::string();
@@ -821,9 +820,9 @@ Richards::UpdatePermeabilityData_(const Tag& tag)
         update_trans = true;
       }
       face_matrix_diff_->SetDensity(rho);
-      face_matrix_diff_->UpdateMatrices(Teuchos::null, pres.ptr());
-      // after UpdateMatrices, which computes the FV transmissibilities
+      // requires the tensor coefficient and density
       if (update_trans && normalize_flux_dir_) UpdateFaceTransmissibility_();
+      face_matrix_diff_->UpdateMatrices(Teuchos::null, pres.ptr());
       face_matrix_diff_->ApplyBCs(true, true, true);
       face_matrix_diff_->UpdateFlux(pres.ptr(), flux_dir.ptr());
 
@@ -952,26 +951,6 @@ Richards::ParseUpwindFluxEpsilon_()
 
 
 // -----------------------------------------------------------------------------
-// Smoothing of the upwinded rel perm within the upwind flux epsilon window.
-// -----------------------------------------------------------------------------
-Operators::UpwindTotalFlux::Smoothing
-Richards::UpwindSmoothing_() const
-{
-  std::string smoothing = plist_->get<std::string>("upwind smoothing method", "minimum");
-  if (smoothing == "arithmetic mean") {
-    return Operators::UpwindTotalFlux::Smoothing::ARITHMETIC_MEAN;
-  } else if (smoothing == "minimum") {
-    return Operators::UpwindTotalFlux::Smoothing::MINIMUM;
-  }
-  Errors::Message msg;
-  msg << "Richards PK \"" << name_ << "\": invalid \"upwind smoothing method\" \"" << smoothing
-      << "\", valid are \"arithmetic mean\" or \"minimum\"";
-  Exceptions::amanzi_throw(msg);
-  return Operators::UpwindTotalFlux::Smoothing::ARITHMETIC_MEAN;
-}
-
-
-// -----------------------------------------------------------------------------
 // Two-point transmissibility of each face, through the cells on both sides in
 // series, from the kr-free operator that computes the flux direction.
 // -----------------------------------------------------------------------------
@@ -980,37 +959,10 @@ Richards::UpdateFaceTransmissibility_()
 {
   if (face_trans_ == Teuchos::null) {
     CompositeVectorSpace space;
-    space.SetMesh(mesh_)->SetGhosted()->SetComponent("face", AmanziMesh::Entity_kind::FACE, 1);
+    space.SetMesh(mesh_)->SetComponent("face", AmanziMesh::Entity_kind::FACE, 1);
     face_trans_ = Teuchos::rcp(new CompositeVector(space));
   }
-
-  auto mfd = Teuchos::rcp_dynamic_cast<Operators::PDE_DiffusionMFD>(face_matrix_diff_);
-  if (mfd.get()) {
-    // sum the resistance of each half face over owned cells, then across
-    // processor boundaries
-    face_trans_->PutScalarMasterAndGhosted(0.);
-    {
-      Epetra_MultiVector& resist = *face_trans_->ViewComponent("face", true);
-      int ncells =
-        mesh_->getNumEntities(AmanziMesh::Entity_kind::CELL, AmanziMesh::Parallel_kind::OWNED);
-      for (int c = 0; c != ncells; ++c) {
-        const auto& faces = mesh_->getCellFaces(c);
-        for (int i = 0; i != faces.size(); ++i) {
-          resist[0][faces[i]] += 1. / std::abs(mfd->ComputeTransmissibility(faces[i], c));
-        }
-      }
-    }
-    face_trans_->GatherGhostedToMaster("face", Add);
-
-    Epetra_MultiVector& trans = *face_trans_->ViewComponent("face", false);
-    for (int f = 0; f != trans.MyLength(); ++f) trans[0][f] = 1. / trans[0][f];
-
-  } else {
-    // FV transmissibilities already include both cells
-    Epetra_MultiVector& trans = *face_trans_->ViewComponent("face", false);
-    for (int f = 0; f != trans.MyLength(); ++f)
-      trans[0][f] = std::abs(face_matrix_diff_->ComputeTransmissibility(f));
-  }
+  face_matrix_diff_->ComputeTransmissibilities(*face_trans_);
 }
 
 
