@@ -538,9 +538,6 @@ Richards::Initialize()
   // Initialize in the standard ways
   PK_PhysicalBDF_Default::Initialize();
 
-  std::cout<<*solution_->Data()->ViewComponent("cell")<<"\n";
-  std::cout<<*solution_->Data()->ViewComponent("boundary_face")<<"\n";
-
   // Set extra fields as initialized -- these don't currently have evaluators,
   // and will be initialized in the call to commit_state()
   S_->GetW<CompositeVector>(uw_coef_key_, tag_next_, name_).PutScalar(1.0);
@@ -963,6 +960,15 @@ Richards::UpdatePermeabilityDerivativeData_(const Tag& tag)
       // must also upwind
       CompositeVector& duw_rel_perm = S_->GetW<CompositeVector>(duw_coef_key_, tag, name_);
       duw_rel_perm.PutScalar(0.);
+
+      // Move derivatives on boundary_faces into duw_rel_perm on faces, so
+      // that inflow boundary faces see the boundary-value derivative.
+      if (drel_perm.HasComponent("boundary_face")) {
+        const Epetra_Import& vandelay = mesh_->getBoundaryFaceImporter();
+        const Epetra_MultiVector& drel_perm_bf = *drel_perm.ViewComponent("boundary_face", false);
+        Epetra_MultiVector& duw_rel_perm_f = *duw_rel_perm.ViewComponent("face", false);
+        duw_rel_perm_f.Export(drel_perm_bf, vandelay, Insert);
+      }
 
       // Upwind, only overwriting boundary faces if the wind says to do so.
       upwinding_deriv_->Update(drel_perm, duw_rel_perm, *S_);
@@ -1590,6 +1596,7 @@ Richards::ModifyCorrection(double h,
   //   du->Data()->ViewComponent("boundary_face")->PutScalar(0.);
   // }
 
+  
   // debugging -- remove me! --etc
   for (CompositeVector::name_iterator comp = du->Data() ->begin(); comp != du->Data()->end();
        ++comp) {

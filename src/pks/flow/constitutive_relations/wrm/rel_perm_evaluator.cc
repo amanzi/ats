@@ -277,15 +277,47 @@ RelPermEvaluator::EvaluatePartialDerivative_(const State& S,
       AMANZI_ASSERT(res_c[0][c] >= 0.);
     }
 
-    // -- Potentially evaluate the model on boundary faces as well.
+    // -- Potentially evaluate the model on boundary faces as well. This is
+    //    the derivative of the boundary krel w.r.t. the boundary saturation,
+    //    which is needed when boundary values are unknowns (e.g. NLFV with
+    //    boundary faces) and krel is upwinded from the boundary on inflow faces.
     if (result[0]->HasComponent("boundary_face")) {
-      // const Epetra_MultiVector& sat_bf = *S.GetPtr<CompositeVector>(sat_key_)
-      //                                    ->ViewComponent("boundary_face",false);
+      const Epetra_MultiVector& sat_bf =
+        *S.GetPtr<CompositeVector>(sat_key_, tag)->ViewComponent("boundary_face", false);
       Epetra_MultiVector& res_bf = *result[0]->ViewComponent("boundary_face", false);
 
-      // it is unclear that this is used -- in fact it probably isn't -- so we
-      // just set it to zero --etc
-      res_bf.PutScalar(0.);
+      Teuchos::RCP<const AmanziMesh::Mesh> mesh = result[0]->Mesh();
+      const Epetra_Map& vandelay_map = mesh->getMap(AmanziMesh::Entity_kind::BOUNDARY_FACE, false);
+      const Epetra_Map& face_map = mesh->getMap(AmanziMesh::Entity_kind::FACE, false);
+
+      int nbfaces = res_bf.MyLength();
+      for (unsigned int bf = 0; bf != nbfaces; ++bf) {
+        AmanziMesh::Entity_ID f = face_map.LID(vandelay_map.GID(bf));
+        auto cells = mesh->getFaceCells(f);
+        AMANZI_ASSERT(cells.size() == 1);
+
+        int index = (*wrms_->first)[cells[0]];
+        double krelb = wrms_->second[index]->k_relative(sat_bf[0][bf]);
+        double dkrelb =
+          (krelb > min_val_) ? wrms_->second[index]->d_k_relative(sat_bf[0][bf]) : 0.0;
+
+        // consistent with the definition of boundary krel in Evaluate_()
+        double dkrel(0.0);
+        if (boundary_krel_ == BoundaryRelPerm::HARMONIC_MEAN) {
+          double kreli = std::max(wrms_->second[index]->k_relative(sat_c[0][cells[0]]), min_val_);
+          krelb = std::max(krelb, min_val_);
+          double krel = 1.0 / (1.0 / krelb + 1.0 / kreli);
+          dkrel = dkrelb * (krel * krel) / (krelb * krelb);
+        } else if (boundary_krel_ == BoundaryRelPerm::ARITHMETIC_MEAN) {
+          dkrel = 0.5 * dkrelb;
+        } else if (boundary_krel_ == BoundaryRelPerm::BOUNDARY_PRESSURE) {
+          dkrel = dkrelb;
+        }
+        // INTERIOR_PRESSURE, ONE, SURF_REL_PERM: independent of boundary saturation
+
+        res_bf[0][bf] = dkrel;
+        AMANZI_ASSERT(res_bf[0][bf] >= 0.);
+      }
     }
 
     // Potentially scale quantities by dens / visc
@@ -298,6 +330,20 @@ RelPermEvaluator::EvaluatePartialDerivative_(const State& S,
 
       for (unsigned int c = 0; c != ncells; ++c) {
         res_c[0][c] *= dens_c[0][c] / visc_c[0][c];
+      }
+
+      // -- Scale boundary faces.
+      if (result[0]->HasComponent("boundary_face")) {
+        const Epetra_MultiVector& dens_bf =
+          *S.GetPtr<CompositeVector>(dens_key_, tag)->ViewComponent("boundary_face", false);
+        const Epetra_MultiVector& visc_bf =
+          *S.GetPtr<CompositeVector>(visc_key_, tag)->ViewComponent("boundary_face", false);
+        Epetra_MultiVector& res_bf = *result[0]->ViewComponent("boundary_face", false);
+
+        int nbfaces = res_bf.MyLength();
+        for (unsigned int bf = 0; bf != nbfaces; ++bf) {
+          res_bf[0][bf] *= dens_bf[0][bf] / visc_bf[0][bf];
+        }
       }
     }
 

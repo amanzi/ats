@@ -106,11 +106,6 @@ Richards::FunctionalResidual(double t_old,
   // if (u->HasComponent("boundary_face")){
   //   std::cout<<*u->ViewComponent("boundary_face")<<"\n";
   // }
-    
-  // std::cout<<*res->ViewComponent("cell")<<"\n";
-  // if (res->HasComponent("boundary_face")){
-  //   std::cout<<*res->ViewComponent("boundary_face")<<"\n";
-  // }
   
   // source term
   if (is_source_term_) {
@@ -121,6 +116,19 @@ Richards::FunctionalResidual(double t_old,
     }
     db_->WriteVector("res (src)", res.ptr(), false);
   }
+
+  // std::cout<<"Residual\n";
+  // std::cout<<*res->ViewComponent("cell")<<"\n";
+  // if (res->HasComponent("boundary_face")){
+  //   std::cout<<*res->ViewComponent("boundary_face")<<"\n";
+  // }
+  // if (res->HasComponent("face")){
+  //   std::cout<<*res->ViewComponent("face")<<"\n";
+  // }
+  // std::cout<<"\n";
+  // exit(-1);
+
+  
 };
 
 // -----------------------------------------------------------------------------

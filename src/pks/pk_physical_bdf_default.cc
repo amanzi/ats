@@ -155,7 +155,28 @@ PK_PhysicalBDF_Default::ErrorNorm(Teuchos::RCP<const TreeVector> u,
           enorm_comp.gid = dvec_v.Map().GID(f);
         }
       }
+    } else if (*comp == std::string("boundary_face")) {
+      // error in flux -- relative to cell's extensive conserved quantity
+      int nbndfaces = dvec->size(*comp, false);
+
+      for (unsigned int bf = 0; bf != nbndfaces; ++bf) {
+        int f = mesh_->getMap(AmanziMesh::Entity_kind::FACE, false)
+                  .LID(mesh_->getMap(AmanziMesh::Entity_kind::BOUNDARY_FACE, false).GID(bf));
+        
+        auto cells = mesh_->getFaceCells(f);
+        double cv_min = cv[0][cells[0]];
+        double conserved_min = conserved[0][cells[0]];
+
+        double enorm_bf = fluxtol_ * h * std::abs(dvec_v[0][bf]) /
+                         (atol_ * cv_min + rtol_ * std::abs(conserved_min));
+        AMANZI_ASSERT((atol_ * cv_min + rtol_ * std::abs(conserved_min)) > 0.);
+        if (enorm_bf > enorm_comp.value) {
+          enorm_comp.value = enorm_bf;
+          enorm_comp.gid = dvec_v.Map().GID(bf);
+        }
+      }
     }
+    
 
     enorm_comp = Reductions::reduceAllMaxLoc(*mesh_->getComm(), enorm_comp);
 
